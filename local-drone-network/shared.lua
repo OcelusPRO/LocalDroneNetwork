@@ -11,6 +11,11 @@ shared.technology = "ldn-local-drone-network"
 shared.ranges = { 5, 10, 15, 20, 25 }
 shared.default_range = 25
 
+-- What the item actually places. A real roboport in the cursor belongs to the
+-- player's force, so the engine would preview its link to the global network;
+-- this plain entity is swapped for the local roboport once built.
+shared.placer_name = "ldn-roboport-placer"
+
 -- Placeholder container replacing a local roboport marked for deconstruction.
 shared.dismantle_name = "ldn-roboport-dismantle"
 

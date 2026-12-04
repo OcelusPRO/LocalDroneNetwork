@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.1
+Date: 2026-12-04
+  Bugfixes:
+    - Removed the force swap used for the native placement preview: it made other mods (e.g. Blueprint Sandboxes) react to every force change and crashed large multiplayer games.
+    - Players left on the local force by 0.1.0 are moved back to their force on load.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.0
 Date: 2026-12-04
   Features:
@@ -6,6 +12,5 @@ Date: 2026-12-04
     - Logistic chests can be set to Global, Local or Both.
     - Compatible with base, Space Age and Krastorio 2.
     - Local logistic areas are shown while holding a local roboport or a logistic chest.
-    - Native placement preview: the player is moved to the local force while holding a local roboport (per-player setting).
   Bugfixes:
     - Placement preview of the local roboport no longer links to the global network.

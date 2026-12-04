@@ -14,11 +14,6 @@ function roboports.is_local_roboport(entity)
   return entity ~= nil and entity.valid and name_to_range[entity.name] ~= nil
 end
 
---- @param name string
-function roboports.is_local_roboport_name(name)
-  return name_to_range[name] ~= nil
-end
-
 --- @param entity LuaEntity
 --- @return integer
 function roboports.get_range(entity)
@@ -31,6 +26,23 @@ function roboports.on_built(entity)
   if not forces.is_local(entity.force) then
     entity.force = forces.local_of(entity.force)
   end
+end
+
+--- Replaces the placement entity by a local roboport of the default range.
+--- @param placer LuaEntity
+--- @return LuaEntity?
+function roboports.from_placer(placer)
+  local surface, position, quality = placer.surface, placer.position, placer.quality
+  local force = forces.local_of(placer.force)
+  placer.destroy({ raise_destroy = false })
+  return surface.create_entity({
+    name = shared.roboport_name(shared.default_range),
+    position = position,
+    force = force,
+    quality = quality,
+    create_build_effect_smoke = false,
+    raise_built = true,
+  })
 end
 
 --- Swaps the roboport for the prototype matching `range`, keeping robots,

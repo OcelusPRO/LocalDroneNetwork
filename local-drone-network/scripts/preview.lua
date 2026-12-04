@@ -3,9 +3,7 @@
 -- Local roboports do not use the engine's (orange) area visualisation, which
 -- cannot be coloured per force. Instead:
 --   * holding a local roboport or a logistic chest shows every local area
---     around the player, with dashed links between connected roboports
---     (the links are left to the engine while the player is swapped, see
---     scripts/swap.lua);
+--     around the player, with dashed links between connected roboports;
 --   * hovering a local roboport, a Local chest or a Both chest shows the
 --     areas of that entity's local network. For a Both chest the engine
 --     still draws the global network, so both appear on top of each other.
@@ -81,7 +79,7 @@ local function item_shows_preview(name)
   local cached = shows_preview[name]
   if cached == nil then
     local result = prototypes.item[name].place_result
-    cached = result ~= nil and (result.type == "roboport" and result.name:sub(1, 13) == "ldn-roboport-"
+    cached = result ~= nil and (result.name == shared.placer_name
       or (result.type == "logistic-container" and prototypes.entity[shared.twin_name(result.name)] ~= nil))
     shows_preview[name] = cached
   end
@@ -108,8 +106,7 @@ function preview.refresh(player_index)
   if not (player and player.valid and player.connected) then return end
   local item = held_item(player)
   if item and item_shows_preview(item) then
-    local owner_name = storage.swapped[player_index] or player.force.name
-    local local_name = storage.local_of[owner_name]
+    local local_name = storage.local_of[player.force.name]
     if local_name then
       local position, surface = player.position, player.surface
       local nodes = {}
@@ -124,8 +121,7 @@ function preview.refresh(player_index)
         nodes[#nodes + 1] = node_of(roboport)
       end
       if #nodes > 0 then
-        -- A swapped player gets the engine's own connection lines.
-        storage.previews[player_index] = draw(player, surface, nodes, not storage.swapped[player_index])
+        storage.previews[player_index] = draw(player, surface, nodes, true)
       end
     end
   end

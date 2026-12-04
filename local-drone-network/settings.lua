@@ -15,11 +15,4 @@ data:extend({
     maximum_value = 500,
     order = "b",
   },
-  {
-    type = "bool-setting",
-    name = "ldn-swap-force-preview",
-    setting_type = "runtime-per-user",
-    default_value = true,
-    order = "c",
-  },
 })

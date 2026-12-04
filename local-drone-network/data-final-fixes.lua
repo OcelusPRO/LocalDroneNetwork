@@ -36,10 +36,14 @@ recipe.ingredients = ingredients
 -- them in its data-updates), unless space platforms are allowed.
 ---------------------------------------------------------------------------
 local allow_platforms = settings.startup["ldn-allow-on-space-platforms"].value
+local placed = { data.raw["simple-entity-with-owner"][shared.placer_name] }
 for _, range in pairs(shared.ranges) do
   local roboport = data.raw["roboport"][shared.roboport_name(range)]
   roboport.heating_energy = vanilla_roboport.heating_energy
-  roboport.surface_conditions = not allow_platforms
+  placed[#placed + 1] = roboport
+end
+for _, entity in pairs(placed) do
+  entity.surface_conditions = not allow_platforms
     and table.deepcopy(vanilla_roboport.surface_conditions) or nil
 end
 
