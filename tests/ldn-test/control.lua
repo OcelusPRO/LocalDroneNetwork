@@ -209,6 +209,28 @@ local function final_checks(s)
   _, revived = ghost.revive({ raise_revive = true })
   check("ghost tag -> both", revived and remote.call(LDN, "get_mode", revived) == "both")
 
+  -- A ghost of the local roboport item, once built by robots, becomes a local roboport.
+  ghost = surface.create_entity({ name = "entity-ghost", inner_name = "ldn-roboport-placer", position = { -30, 30 }, force = "player" })
+  check("local roboport ghost can be placed", ghost ~= nil)
+  if ghost then ghost.revive({ raise_revive = true }) end
+  local built = surface.find_entities_filtered({ name = "ldn-roboport-25", position = { -30, 30 } })[1]
+  check("ghost builds a local roboport", built and built.force.name == "ldn-local-player")
+
+  -- Defaults: anything built without settings is global, even inside a local area.
+  local plain = surface.create_entity({ name = "requester-chest", position = { 6, 3 }, force = "player", raise_built = true })
+  check("new chest in local area defaults to global", remote.call(LDN, "get_mode", plain) == "global"
+    and plain.force.name == "player")
+  ghost = surface.create_entity({ name = "entity-ghost", inner_name = "storage-chest", position = { 6, 4 }, force = "player" })
+  _, revived = ghost.revive({ raise_revive = true })
+  check("untagged ghost defaults to global", revived and remote.call(LDN, "get_mode", revived) == "global")
+  local cycled = { remote.call(LDN, "get_mode", plain) }
+  for _ = 1, 3 do
+    remote.call(LDN, "set_mode", plain, ({ global = "local", ["local"] = "both", both = "global" })[cycled[#cycled]])
+    cycled[#cycled + 1] = remote.call(LDN, "get_mode", plain)
+  end
+  check("mode cycle global -> local -> both -> global", table.concat(cycled, ",") == "global,local,both,global",
+    table.concat(cycled, ","))
+
   -- A dying "Both" chest takes its twin with it.
   local victim = s.req_both
   local position = victim.position

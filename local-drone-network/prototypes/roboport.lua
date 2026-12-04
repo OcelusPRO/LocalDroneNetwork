@@ -3,14 +3,14 @@ local graphics = require("prototypes.graphics")
 
 local vanilla = data.raw["roboport"]["roboport"]
 
---- Purple area shown while the entity is in the cursor (matches the script overlay).
+--- Purple area shown while the entity is in the cursor (stronger than the script overlay).
 local function area_visualisation(range)
   return {
     sprite = {
       filename = "__core__/graphics/white-square.png",
       priority = "extra-high-no-scale",
       width = 10, height = 10,
-      tint = shared.area_color,
+      tint = shared.placement_color,
     },
     distance = range / 2,
     draw_in_cursor = true,
@@ -119,7 +119,9 @@ prototypes[#prototypes + 1] = {
   localised_name = { "entity-name.ldn-roboport" },
   localised_description = { "entity-description.ldn-roboport" },
   icons = graphics.icons(),
-  flags = { "placeable-player", "player-creation", "not-blueprintable", "not-upgradable", "no-copy-paste" },
+  -- Blueprintable so it can be placed as a ghost (ghost placement goes
+  -- through the blueprint machinery); it never stays built, see from_placer.
+  flags = { "placeable-player", "player-creation", "not-upgradable", "no-copy-paste" },
   hidden = true,
   hidden_in_factoriopedia = true,
   minable = { mining_time = 0.1, result = shared.roboport_item },
