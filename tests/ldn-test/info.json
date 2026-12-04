@@ -1,0 +1,8 @@
+{
+  "name": "ldn-test",
+  "version": "0.0.1",
+  "title": "LDN headless test harness",
+  "author": "ocelus",
+  "factorio_version": "2.1",
+  "dependencies": ["base", "local-drone-network"]
+}

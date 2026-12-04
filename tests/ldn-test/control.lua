@@ -1,0 +1,220 @@
+-- Headless scenario: build both networks, run, then assert.
+-- Run via tests/run.ps1 (creates a map, then benchmarks it).
+local LDN = "local-drone-network"
+
+local function out(...)
+  log("LDN-TEST " .. table.concat({ ... }, " "))
+end
+
+local results = { pass = 0, fail = 0 }
+local function check(name, ok, detail)
+  if ok then results.pass = results.pass + 1 else results.fail = results.fail + 1 end
+  out(ok and "PASS" or "FAIL", name, detail and ("(" .. tostring(detail) .. ")") or "")
+end
+
+local function setup()
+  local surface = game.surfaces.nauvis
+  surface.always_day = true
+  surface.request_to_generate_chunks({ 0, 0 }, 3)
+  surface.force_generate_chunk_requests()
+  local area = { { -40, -40 }, { 40, 40 } }
+  for _, e in pairs(surface.find_entities_filtered({ area = area })) do
+    if e.type ~= "character" then e.destroy() end
+  end
+  local tiles = {}
+  for x = -40, 39 do for y = -40, 39 do tiles[#tiles + 1] = { name = "lab-dark-1", position = { x, y } } end end
+  surface.set_tiles(tiles)
+
+  local force = game.forces.player
+  local function make(name, pos, extra)
+    local spec = { name = name, position = pos, force = force, raise_built = true }
+    for k, v in pairs(extra or {}) do spec[k] = v end
+    local e = surface.create_entity(spec)
+    assert(e, "could not create " .. name)
+    return e
+  end
+
+  local eei = make("electric-energy-interface", { 0, 30 })
+  eei.power_production = 1e9
+  eei.electric_buffer_size = 1e10
+  for x = -28, 28, 14 do for y = -28, 28, 14 do make("substation", { x, y }) end end
+
+  local s = {}
+  s.global_port = make("roboport", { -8, 0 })
+  s.global_port.insert({ name = "logistic-robot", count = 20 })
+  s.local_port = make("ldn-roboport-25", { 8, 0 })
+  s.local_port.insert({ name = "logistic-robot", count = 20 })
+
+  local function set(e, mode) remote.call(LDN, "set_mode", e, mode) end
+  local function request(e, list)
+    local section = e.get_logistic_sections().get_section(1) or e.get_logistic_sections().add_section()
+    for i, r in pairs(list) do section.set_slot(i, { value = { name = r[1], quality = "normal" }, min = r[2] }) end
+  end
+
+  s.iron_global = make("passive-provider-chest", { -3, -6 })
+  s.iron_global.insert({ name = "iron-plate", count = 100 })
+  s.copper_local = make("passive-provider-chest", { 3, -6 })
+  s.copper_local.insert({ name = "copper-plate", count = 100 })
+  set(s.copper_local, "local")
+
+  s.req_global = make("requester-chest", { -3, 6 })
+  request(s.req_global, { { "iron-plate", 10 }, { "copper-plate", 10 } })
+  s.req_local = make("requester-chest", { 3, 6 })
+  request(s.req_local, { { "iron-plate", 10 }, { "copper-plate", 10 } })
+  set(s.req_local, "local")
+  s.req_both = make("requester-chest", { 0, 8 })
+  request(s.req_both, { { "iron-plate", 20 }, { "copper-plate", 20 } })
+  set(s.req_both, "both")
+
+  s.coal_both = make("passive-provider-chest", { 0, -8 })
+  s.coal_both.insert({ name = "coal", count = 50 })
+  set(s.coal_both, "both")
+  s.coal_req_global = make("requester-chest", { -5, 9 })
+  request(s.coal_req_global, { { "coal", 10 } })
+  s.coal_req_local = make("requester-chest", { 5, 9 })
+  request(s.coal_req_local, { { "coal", 10 } })
+  set(s.coal_req_local, "local")
+
+  -- Cross-force inserter: player inserter pulls from a local-force chest.
+  s.ins_source = make("wooden-chest", { 10, -12 })
+  s.ins_source.insert({ name = "stone", count = 5 })
+  s.ins_source.force = remote.call(LDN, "get_local_force", "player")
+  make("inserter", { 10, -13 }, { direction = defines.direction.south })
+  s.ins_target = make("wooden-chest", { 10, -14 })
+
+  s.global_port.insert({ name = "construction-robot", count = 10 })
+  s.decon_target = make("passive-provider-chest", { -1, -12 })
+  set(s.decon_target, "local")
+  s.decon_port = make("ldn-roboport-25", { 20, 20 })
+  s.decon_port.insert({ name = "logistic-robot", count = 5 })
+  s.cancel_port = make("ldn-roboport-15", { -20, -20 })
+  s.cancel_port.insert({ name = "logistic-robot", count = 3 })
+  storage.s = s
+  out("setup done")
+end
+
+local function static_checks(s)
+  local local_force = remote.call(LDN, "get_local_force", "player")
+  check("roboport moved to local force", s.local_port.force == local_force, s.local_port.force.name)
+  check("modes", remote.call(LDN, "get_mode", s.copper_local) == "local"
+    and remote.call(LDN, "get_mode", s.req_both) == "both"
+    and remote.call(LDN, "get_mode", s.iron_global) == "global")
+  local gnet, lnet = s.global_port.logistic_network, s.local_port.logistic_network
+  check("networks distinct", gnet and lnet and gnet ~= lnet)
+
+  -- Blueprint capture of friend-force entities.
+  local inv = game.create_inventory(1)
+  inv[1].set_stack("blueprint")
+  local mapping = inv[1].create_blueprint({ surface = s.local_port.surface, force = "player", area = { { 1, -8 }, { 5, -4 } } })
+  local names = {}
+  for _, e in pairs(mapping) do names[#names + 1] = e.name .. "@" .. e.force.name end
+  out("INFO blueprint captured:", table.concat(names, ","))
+  inv.destroy()
+
+  -- Deconstruction planner on friend entity.
+  s.copper_local.surface.deconstruct_area({ area = { { 2.5, -6.5 }, { 3.5, -5.5 } }, force = "player" })
+  out("INFO deconstruct marks local chest:", tostring(s.copper_local.to_be_deconstructed()))
+  check("mark local chest", remote.call(LDN, "mark_for_deconstruction", s.decon_target))
+  check("mark local roboport", remote.call(LDN, "mark_for_deconstruction", s.decon_port))
+  s.decon_port = nil
+  local stand_ins = s.local_port.surface.find_entities_filtered({ name = "ldn-roboport-dismantle" })
+  check("stand-in holds robots", #stand_ins == 1 and stand_ins[1].get_inventory(defines.inventory.chest).get_item_count("logistic-robot") == 5)
+  -- Mark then cancel: the roboport comes back on the local force with its robots.
+  remote.call(LDN, "mark_for_deconstruction", s.cancel_port)
+  local stand_in = s.local_port.surface.find_entity("ldn-roboport-dismantle", { -20, -20 })
+  check("cancel finds stand-in", stand_in ~= nil)
+  if stand_in then stand_in.cancel_deconstruction("player") end
+  local restored = s.local_port.surface.find_entity("ldn-roboport-15", { -20, -20 })
+  check("cancel restores roboport", restored and restored.force.name == "ldn-local-player"
+    and restored.get_inventory(defines.inventory.roboport_robot).get_item_count("logistic-robot") == 3)
+end
+
+local function count(e, item) return e.get_inventory(defines.inventory.chest).get_item_count(item) end
+
+local function final_checks(s)
+  check("local roboport powered", s.local_port.energy > 0, s.local_port.energy)
+  check("global requester got iron", count(s.req_global, "iron-plate") >= 10, count(s.req_global, "iron-plate"))
+  check("global requester got no copper", count(s.req_global, "copper-plate") == 0, count(s.req_global, "copper-plate"))
+  check("local requester got copper", count(s.req_local, "copper-plate") >= 10, count(s.req_local, "copper-plate"))
+  check("local requester got no iron", count(s.req_local, "iron-plate") == 0, count(s.req_local, "iron-plate"))
+  check("both requester got iron", count(s.req_both, "iron-plate") >= 20, count(s.req_both, "iron-plate"))
+  check("both requester got copper", count(s.req_both, "copper-plate") >= 20, count(s.req_both, "copper-plate"))
+  check("both provider -> global", count(s.coal_req_global, "coal") >= 10, count(s.coal_req_global, "coal"))
+  check("both provider -> local", count(s.coal_req_local, "coal") >= 10, count(s.coal_req_local, "coal"))
+  check("cross-force inserter", count(s.ins_target, "stone") > 0, count(s.ins_target, "stone"))
+
+  check("global bots deconstructed local chest", not s.decon_target.valid)
+  check("global bots deconstructed local roboport",
+    #s.local_port.surface.find_entities_filtered({ name = { "ldn-roboport-dismantle", "ldn-roboport-25" }, area = { { 18, 18 }, { 22, 22 } } }) == 0)
+  local character = s.local_port.surface.create_entity({ name = "character", position = { 0, 12 }, force = "player" })
+  local mined = character.mine_entity(s.req_local)
+  out("INFO character mined local chest:", tostring(mined), "inv copper:", character.get_main_inventory().get_item_count("copper-plate"))
+
+  -- Range swap keeps robots and energy.
+  local before = s.local_port.logistic_network.all_logistic_robots
+  local energy = s.local_port.energy
+  local swapped = remote.call(LDN, "set_range", s.local_port, 10)
+  check("range swap", swapped and swapped.valid and swapped.name == "ldn-roboport-10")
+  if swapped then
+    check("range swap keeps robots", swapped.logistic_network.all_logistic_robots == before,
+      before .. "->" .. swapped.logistic_network.all_logistic_robots)
+    check("range swap keeps energy", math.abs(swapped.energy - energy) < 1, energy .. "->" .. swapped.energy)
+    check("range swap keeps force", swapped.force.name == "ldn-local-player", swapped.force.name)
+    s.local_port = swapped
+  end
+
+  -- Removing a Both chest returns twin contents.
+  local total = count(s.coal_both, "coal")
+  local twin = s.coal_both.surface.find_entities_filtered({ name = "ldn-twin-passive-provider-chest" })[1]
+  local twin_count = twin and twin.get_inventory(defines.inventory.chest).get_item_count("coal") or 0
+  remote.call(LDN, "set_mode", s.coal_both, "global")
+  check("dissolve merges twin", count(s.coal_both, "coal") == total + twin_count, total .. "+" .. twin_count)
+  check("twin removed", not (twin and twin.valid))
+
+  -- Ghost carrying blueprint tags is revived into the right mode.
+  local surface = s.global_port.surface
+  local ghost = surface.create_entity({ name = "entity-ghost", inner_name = "requester-chest", position = { -12, 14 },
+    force = "player", tags = { ldn_mode = "local" } })
+  local _, revived = ghost.revive({ raise_revive = true })
+  check("ghost tag -> local", revived and remote.call(LDN, "get_mode", revived) == "local")
+  ghost = surface.create_entity({ name = "entity-ghost", inner_name = "storage-chest", position = { -12, 17 },
+    force = "player", tags = { ldn_mode = "both" } })
+  _, revived = ghost.revive({ raise_revive = true })
+  check("ghost tag -> both", revived and remote.call(LDN, "get_mode", revived) == "both")
+
+  -- A dying "Both" chest takes its twin with it.
+  local victim = s.req_both
+  local position = victim.position
+  victim.die()
+  check("twin removed on death",
+    #surface.find_entities_filtered({ name = "ldn-twin-requester-chest", position = position }) == 0)
+
+  out("RESULT", results.pass, "passed,", results.fail, "failed")
+end
+
+script.on_init(setup)
+
+script.on_event(defines.events.on_tick, function(event)
+  local s = storage.s
+  -- Assertions only run headless; with a player connected the map is a sandbox.
+  if not s or #game.connected_players > 0 then return end
+  if event.tick == 5 then static_checks(s) end
+  if event.tick == 3000 then final_checks(s) end
+end)
+
+-- Sandbox kit for manual testing (tests/play.ps1).
+script.on_event(defines.events.on_player_created, function(event)
+  local player = game.get_player(event.player_index)
+  player.cheat_mode = true
+  player.force.research_all_technologies()
+  local kit = {
+    { "ldn-roboport", 10 }, { "roboport", 5 }, { "logistic-robot", 200 }, { "construction-robot", 50 },
+    { "passive-provider-chest", 20 }, { "active-provider-chest", 20 }, { "storage-chest", 20 },
+    { "requester-chest", 20 }, { "buffer-chest", 20 }, { "substation", 20 }, { "inserter", 20 },
+    { "iron-plate", 400 }, { "copper-plate", 400 },
+    { "deconstruction-planner", 1 }, { "blueprint", 1 }, { "upgrade-planner", 1 },
+  }
+  for _, item in pairs(kit) do
+    if prototypes.item[item[1]] then player.insert({ name = item[1], count = item[2] }) end
+  end
+end)
