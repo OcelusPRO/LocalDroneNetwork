@@ -24,6 +24,13 @@ merges with the main one, even where both overlap. Logistic chests choose
   held (with dashed links between connected local roboports), and when
   hovering a local roboport, a Local chest or a Both chest. Areas are drawn as
   a union, so overlaps do not darken.
+- Coverage of local networks is drawn on the map (chart render mode) and in
+  the world while the logistic network display (L) is on. The game does not expose that view's state, so it is tracked from
+  the key presses (custom input linked to the `logistic-networks` control).
+  Coverage is rebuilt only when a local roboport changes, debounced to 30 ticks.
+- Each local force mirrors its owner's research with `LuaForce.copy_from`
+  (relations re-applied afterwards), so robot speed, battery and cargo bonuses
+  match. It raises no research event.
 - Range (5 to 25 tiles square, steps of 5) = 5 roboport prototypes swapped in
   place (robots, energy, wires kept).
 - Construction robots cannot deconstruct another force's entities, so

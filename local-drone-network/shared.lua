@@ -35,11 +35,13 @@ function shared.twin_name(chest_name)
 end
 
 shared.cycle_input = "ldn-cycle-network"
+-- Mirrors the game's logistic network view key (L) to show local networks too.
+shared.logistic_view_input = "ldn-logistic-networks"
 
 -- Fill colour of local logistic areas (script overlay and placement preview).
 shared.area_color = { r = 0.18, g = 0.08, b = 0.3, a = 0.18 }
 -- Area of the roboport being placed: stronger, so it stands out over the rest.
-shared.placement_color = { r = 0.32, g = 0.14, b = 0.55, a = 0.35 }
+shared.placement_color = { r = 0.45, g = 0.2, b = 0.75, a = 0.5 }
 
 -- Network membership of a logistic chest.
 shared.mode = {

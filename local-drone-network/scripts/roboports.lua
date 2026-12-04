@@ -1,6 +1,7 @@
 -- Local roboports: always on the local force, range picked among prototypes.
 local shared = require("shared")
 local forces = require("scripts.forces")
+local network_view = require("scripts.network_view")
 
 local roboports = {}
 
@@ -66,6 +67,7 @@ function roboports.set_range(entity, range)
   })
   if not replacement then return nil end
   replacement.energy = energy
+  network_view.mark_dirty(replacement.surface_index)
   return replacement
 end
 

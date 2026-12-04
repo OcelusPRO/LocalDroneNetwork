@@ -5,6 +5,7 @@ local roboports = require("scripts.roboports")
 local gui = require("scripts.gui")
 local deconstruction = require("scripts.deconstruction")
 local preview = require("scripts.preview")
+local network_view = require("scripts.network_view")
 
 ---------------------------------------------------------------------------
 -- Lifecycle
@@ -15,12 +16,17 @@ local function init_storage()
   chests.init_storage()
   deconstruction.init_storage()
   preview.init_storage()
+  network_view.init_storage()
 end
 
-script.on_init(init_storage)
+script.on_init(function()
+  init_storage()
+  network_view.mark_all_dirty()
+end)
 
 script.on_configuration_changed(function()
   init_storage()
+  network_view.mark_all_dirty()
   -- Drop records whose entities vanished (e.g. a chest mod was removed).
   for unit, record in pairs(storage.twins) do
     if not (record.main.valid and record.twin.valid) then chests.dissolve(unit) end
@@ -30,7 +36,7 @@ script.on_configuration_changed(function()
     if force then
       local tech = force.technologies[shared.technology]
       if tech and tech.researched then force.recipes[shared.roboport_item].enabled = true end
-      forces.sync_bonuses(force)
+      forces.sync_research(force)
     end
   end
 end)
@@ -46,6 +52,7 @@ local function on_built(event)
     roboports.from_placer(entity) -- raises script_raised_built for the roboport
   elseif roboports.is_local_roboport(entity) then
     roboports.on_built(entity)
+    network_view.mark_dirty(entity.surface_index)
     preview.refresh_all()
   elseif chests.is_eligible(entity) then
     local mode = event.tags and event.tags[shared.tag]
@@ -56,7 +63,10 @@ end
 local function on_removed(event)
   local entity = event.entity
   local unit = entity and entity.valid and entity.unit_number
-  if unit then
+  if unit and roboports.is_local_roboport(entity) then
+    -- Still there during the event: rebuild once it is actually gone.
+    network_view.on_roboport_removing(entity)
+  elseif unit then
     chests.dissolve(unit)
     deconstruction.forget(unit)
   end
@@ -71,6 +81,11 @@ local removal_filter = {
   { filter = "type", type = "logistic-container" },
   { filter = "name", name = shared.dismantle_name },
 }
+local removal_and_roboport_filter = {
+  { filter = "type", type = "logistic-container" },
+  { filter = "name", name = shared.dismantle_name },
+  { filter = "type", type = "roboport" },
+}
 
 for _, name in pairs({ "on_built_entity", "on_robot_built_entity", "on_space_platform_built_entity",
   "script_raised_built", "script_raised_revive" }) do
@@ -79,10 +94,11 @@ end
 
 for _, name in pairs({ "on_pre_player_mined_item", "on_robot_pre_mined", "on_space_platform_pre_mined",
   "on_entity_died", "script_raised_destroy" }) do
-  script.on_event(defines.events[name], on_removed, removal_filter)
+  script.on_event(defines.events[name], on_removed, removal_and_roboport_filter)
 end
 
 script.on_event(defines.events.on_object_destroyed, function(event)
+  network_view.on_object_destroyed(event.registration_number)
   if event.type == defines.target_type.entity and event.useful_id then
     chests.dissolve(event.useful_id)
     deconstruction.forget(event.useful_id)
@@ -159,9 +175,21 @@ end)
 
 script.on_event({ defines.events.on_player_cursor_stack_changed, defines.events.on_player_changed_surface },
   function(event) preview.refresh(event.player_index) end)
-script.on_event({ defines.events.on_pre_player_left_game, defines.events.on_pre_player_removed }, function(event)
+script.on_event(defines.events.on_pre_player_left_game, function(event)
   preview.forget(event.player_index)
 end)
+script.on_event(defines.events.on_pre_player_removed, function(event)
+  preview.forget(event.player_index)
+  network_view.forget(game.get_player(event.player_index))
+end)
+
+script.on_event(shared.logistic_view_input, function(event)
+  local player = game.get_player(event.player_index)
+  if not player then return end
+  network_view.toggle(player)
+  preview.refresh(event.player_index) -- held/hover overlays step aside while the view is on
+end)
+script.on_nth_tick(30, network_view.flush)
 script.on_event(defines.events.on_selected_entity_changed, function(event)
   preview.hover(event.player_index)
 end)
@@ -192,11 +220,12 @@ end)
 -- Forces: research bonuses and diplomacy
 ---------------------------------------------------------------------------
 
+-- Local robots get the same research (speed, battery, cargo...) as their owner.
 script.on_event({ defines.events.on_research_finished, defines.events.on_research_reversed }, function(event)
-  forces.sync_bonuses(event.research.force)
+  forces.sync_research(event.research.force)
 end)
 script.on_event({ defines.events.on_technology_effects_reset, defines.events.on_force_reset }, function(event)
-  forces.sync_bonuses(event.force)
+  forces.sync_research(event.force)
 end)
 script.on_event({ defines.events.on_force_friends_changed, defines.events.on_force_cease_fire_changed },
   forces.on_relations_changed)

@@ -1,8 +1,11 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.2
 Date: 2026-12-04
+  Features:
+    - Local network coverage is shown on the map and in the logistic network view (L), only while the logistic network display is on.
   Changes:
     - The placement area of a local roboport is more visible.
+    - The local network mirrors every research of its force (robot speed, battery, cargo...), so local robots are as fast as global ones.
   Bugfixes:
     - Local roboports can be placed as ghosts again.
 ---------------------------------------------------------------------------------------------------

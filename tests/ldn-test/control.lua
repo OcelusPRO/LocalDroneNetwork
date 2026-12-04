@@ -106,6 +106,18 @@ local function geometry_checks()
     end
   end
   check("union area", area == 175, area)
+  -- Many staggered squares: area must match a brute-force tile count.
+  local many = {}
+  for i = 0, 40 do many[#many + 1] = { (i * 7) % 50, (i * 11) % 60, (i * 7) % 50 + 12, (i * 11) % 60 + 12 } end
+  local covered = {}
+  for _, r in pairs(many) do
+    for x = r[1], r[3] - 1 do for y = r[2], r[4] - 1 do covered[x .. "," .. y] = true end end
+  end
+  local expected = 0
+  for _ in pairs(covered) do expected = expected + 1 end
+  local got = 0
+  for _, r in pairs(geometry.union(many)) do got = got + (r[3] - r[1]) * (r[4] - r[2]) end
+  check("union matches brute force", got == expected, got .. " vs " .. expected)
   check("union has no overlap", not overlap)
   local links = geometry.spanning_links({
     { x = 0, y = 0, r = 5 }, { x = 8, y = 0, r = 5 }, { x = 30, y = 0, r = 5 }, { x = 8, y = 8, r = 5 },
@@ -116,7 +128,24 @@ local function geometry_checks()
   check("isolated roboport unlinked", not touches_isolated)
 end
 
+local function research_checks()
+  local owner = game.forces.player
+  local local_force = remote.call(LDN, "get_local_force", "player")
+  local profiler = helpers.create_profiler()
+  owner.technologies["worker-robots-speed-1"].researched = true -- raises on_research_finished
+  profiler.stop()
+  log({ "", "LDN-TEST INFO research sync took ", profiler })
+  check("robot speed synced", local_force.worker_robots_speed_modifier == owner.worker_robots_speed_modifier
+    and owner.worker_robots_speed_modifier > 0, local_force.worker_robots_speed_modifier)
+  check("technology synced", local_force.technologies["worker-robots-speed-1"].researched)
+  check("still allied after sync", local_force.get_friend(owner) and owner.get_friend(local_force))
+  check("still hostile to enemies", not local_force.get_cease_fire("enemy") and not game.forces.enemy.get_cease_fire(local_force))
+  owner.technologies["worker-robots-speed-1"].researched = false -- on_research_reversed
+  check("reversal synced", not local_force.technologies["worker-robots-speed-1"].researched)
+end
+
 local function static_checks(s)
+  research_checks()
   geometry_checks()
   local local_force = remote.call(LDN, "get_local_force", "player")
   check("roboport moved to local force", s.local_port.force == local_force, s.local_port.force.name)
@@ -230,6 +259,18 @@ local function final_checks(s)
   end
   check("mode cycle global -> local -> both -> global", table.concat(cycled, ",") == "global,local,both,global",
     table.concat(cycled, ","))
+
+  -- Map overlay of local coverage (rebuilt on a 30-tick debounce).
+  local chart, world = 0, 0
+  for _, object in pairs(rendering.get_all_objects(LDN)) do
+    if object.render_mode == "chart" then chart = chart + 1 else world = world + 1 end
+  end
+  check("local coverage drawn on the map", chart > 0, chart .. " chart / " .. world .. " world")
+  local shown = 0
+  for _, object in pairs(rendering.get_all_objects(LDN)) do
+    if object.render_mode == "chart" and object.visible then shown = shown + 1 end
+  end
+  check("map coverage hidden while the logistic display is off", shown == 0, shown)
 
   -- A dying "Both" chest takes its twin with it.
   local victim = s.req_both

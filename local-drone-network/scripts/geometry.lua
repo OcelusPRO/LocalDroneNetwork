@@ -37,14 +37,29 @@ function geometry.union(rects)
   end
   table.sort(ys)
 
+  -- Sweep top to bottom, keeping only the rectangles spanning the current
+  -- band, so large networks (whole-surface map overlay) stay cheap.
+  local by_top = {}
+  for i, r in pairs(rects) do by_top[i] = r end
+  table.sort(by_top, function(a, b) return a[2] < b[2] end)
+  local next_rect, active = 1, {}
+
   local result = {}
   local previous, band_start = nil, nil
   for i = 1, #ys - 1 do
-    local top, bottom = ys[i], ys[i + 1]
-    local intervals = {}
-    for _, r in pairs(rects) do
-      if r[2] <= top and r[4] >= bottom then intervals[#intervals + 1] = { r[1], r[3] } end
+    local top = ys[i]
+    while by_top[next_rect] and by_top[next_rect][2] <= top do
+      active[#active + 1] = by_top[next_rect]
+      next_rect = next_rect + 1
     end
+    local still, intervals = {}, {}
+    for _, r in pairs(active) do
+      if r[4] > top then
+        still[#still + 1] = r
+        intervals[#intervals + 1] = { r[1], r[3] }
+      end
+    end
+    active = still
     intervals = merge_intervals(intervals)
     if previous and same_intervals(previous, intervals) then
       -- extend the current band

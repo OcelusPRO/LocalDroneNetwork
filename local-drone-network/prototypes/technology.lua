@@ -45,4 +45,11 @@ data:extend({
     key_sequence = "ALT + N",
     action = "lua",
   },
+  {
+    type = "custom-input",
+    name = shared.logistic_view_input,
+    key_sequence = "",
+    linked_game_control = "logistic-networks",
+    action = "lua",
+  },
 })

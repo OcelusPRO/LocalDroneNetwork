@@ -7,6 +7,7 @@ local shared = require("shared")
 local forces = require("scripts.forces")
 local chests = require("scripts.chests")
 local roboports = require("scripts.roboports")
+local network_view = require("scripts.network_view")
 
 local deconstruction = {}
 
@@ -65,6 +66,7 @@ local function swap(entity, name, force, from_index, to_index)
     end
   end
   buffer.destroy()
+  network_view.mark_dirty(surface.index)
   return replacement
 end
 

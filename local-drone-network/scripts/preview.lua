@@ -12,6 +12,7 @@
 local shared = require("shared")
 local geometry = require("scripts.geometry")
 local chests = require("scripts.chests")
+local network_view = require("scripts.network_view")
 
 local preview = {}
 
@@ -105,7 +106,8 @@ function preview.refresh(player_index)
   local player = game.get_player(player_index)
   if not (player and player.valid and player.connected) then return end
   local item = held_item(player)
-  if item and item_shows_preview(item) then
+  -- With the logistic view on, the full coverage is already drawn.
+  if item and item_shows_preview(item) and not network_view.is_viewing(player_index) then
     local local_name = storage.local_of[player.force.name]
     if local_name then
       local position, surface = player.position, player.surface
@@ -154,7 +156,7 @@ end
 function preview.hover(player_index)
   destroy_all(storage.hovers[player_index])
   storage.hovers[player_index] = nil
-  if storage.previews[player_index] then return end
+  if storage.previews[player_index] or network_view.is_viewing(player_index) then return end
   local player = game.get_player(player_index)
   local entity = player and player.connected and player.selected
   if not (entity and entity.valid) then return end
