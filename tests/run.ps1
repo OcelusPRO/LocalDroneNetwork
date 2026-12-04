@@ -9,7 +9,7 @@ param(
   [ValidateSet("base", "spaceage", "k2")] [string]$Profile = "base",
   [string]$Factorio = "D:\SteamLibrary\steamapps\common\Factorio\bin\x64\factorio.exe",
   [string]$UserMods = "$env:APPDATA\Factorio\mods",
-  [int]$Ticks = 3100
+  [int]$Ticks = 3200
 )
 . (Join-Path $PSScriptRoot "env.ps1")
 & $Factorio @common --benchmark $save --benchmark-ticks $Ticks | Out-Null

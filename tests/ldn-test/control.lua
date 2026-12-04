@@ -13,6 +13,34 @@ local function check(name, ok, detail)
   out(ok and "PASS" or "FAIL", name, detail and ("(" .. tostring(detail) .. ")") or "")
 end
 
+-- Away from the main layout: an unpowered local roboport, so its robots can
+-- only charge at the charger of a powered tower of the owner force.
+local function setup_chargers(surface, force)
+  surface.request_to_generate_chunks({ 210, 0 }, 2)
+  surface.force_generate_chunk_requests()
+  for _, e in pairs(surface.find_entities_filtered({ area = { { 180, -30 }, { 240, 30 } } })) do
+    if e.type ~= "character" then e.destroy() end
+  end
+  local tiles = {}
+  for x = 180, 239 do for y = -30, 29 do tiles[#tiles + 1] = { name = "lab-dark-1", position = { x, y } } end end
+  surface.set_tiles(tiles)
+  local function make(name, pos, f)
+    return surface.create_entity({ name = name, position = pos, force = f or force, raise_built = true })
+  end
+  local c = {}
+  c.port = make("ldn-roboport-25", { 200, 0 })
+  c.tower = make("test-charger", { 210, 0 })
+  c.outside = make("test-charger", { 230, 0 })
+  c.roboport = make("roboport", { 205, -9 })
+  make("substation", { 213, 0 })
+  local eei = make("electric-energy-interface", { 216, 0 })
+  eei.power_production = 1e9
+  eei.electric_buffer_size = 1e10
+  c.robot = make("logistic-robot", { 200, 5 }, remote.call(LDN, "get_local_force", "player"))
+  c.robot.energy = 1000
+  return c
+end
+
 local function setup()
   local surface = game.surfaces.nauvis
   surface.always_day = true
@@ -92,6 +120,7 @@ local function setup()
   s.decon_port.insert({ name = "logistic-robot", count = 5 })
   s.cancel_port = make("ldn-roboport-15", { -20, -20 })
   s.cancel_port.insert({ name = "logistic-robot", count = 3 })
+  s.c = setup_chargers(surface, force)
   storage.s = s
   out("setup done")
 end
@@ -187,6 +216,7 @@ end
 
 local function count(e, item) return e.get_inventory(defines.inventory.chest).get_item_count(item) end
 
+local charger_checks
 local function final_checks(s)
   check("local roboport powered", s.local_port.energy > 0, s.local_port.energy)
   check("global requester got iron", count(s.req_global, "iron-plate") >= 10, count(s.req_global, "iron-plate"))
@@ -279,6 +309,30 @@ local function final_checks(s)
   check("twin removed on death",
     #surface.find_entities_filtered({ name = "ldn-twin-requester-chest", position = position }) == 0)
 
+  charger_checks(s.c)
+end
+
+local function find_charger(c, main)
+  return c.port.surface.find_entities_filtered({ name = "ldn-charger-" .. main.name, position = main.position })[1]
+end
+
+function charger_checks(c)
+  local local_force = remote.call(LDN, "get_local_force", "player")
+  local twin = find_charger(c, c.tower)
+  check("charger under a charging tower in local coverage", twin and twin.force == local_force)
+  check("charger joins the local network", twin and twin.logistic_network ~= nil
+    and twin.logistic_network == c.port.logistic_network)
+  check("no charger outside local coverage", find_charger(c, c.outside) == nil)
+  check("charger under a global roboport in local coverage", find_charger(c, c.roboport) ~= nil)
+  check("local robot charged at the charger", storage.charged, c.robot.valid and c.robot.energy)
+  check("global network untouched", c.tower.logistic_network ~= c.port.logistic_network)
+  c.roboport.destroy({ raise_destroy = true })
+  check("charger removed with its roboport", #c.port.surface.find_entities_filtered({ name = "ldn-charger-roboport" }) == 0)
+  c.port = remote.call(LDN, "set_range", c.port, 5)
+end
+
+local function late_checks(s)
+  check("charger removed when coverage shrinks", find_charger(s.c, s.c.tower) == nil)
   out("RESULT", results.pass, "passed,", results.fail, "failed")
 end
 
@@ -289,7 +343,9 @@ script.on_event(defines.events.on_tick, function(event)
   -- Assertions only run headless; with a player connected the map is a sandbox.
   if not s or #game.connected_players > 0 then return end
   if event.tick == 5 then static_checks(s) end
+  if event.tick % 10 == 0 and s.c.robot.valid and s.c.robot.energy > 1000 then storage.charged = true end
   if event.tick == 3000 then final_checks(s) end
+  if event.tick == 3100 then late_checks(s) end
 end)
 
 -- Sandbox kit for manual testing (tests/play.ps1).

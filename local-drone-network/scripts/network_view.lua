@@ -10,6 +10,7 @@
 -- changes (built, removed, resized), debounced to at most twice a second.
 local shared = require("shared")
 local geometry = require("scripts.geometry")
+local chargers = require("scripts.chargers")
 
 local network_view = {}
 
@@ -101,6 +102,7 @@ end
 --- @param surface_index integer
 function network_view.mark_dirty(surface_index)
   storage.network_view_dirty[surface_index] = true
+  chargers.mark_dirty(surface_index) -- coverage changed: so may the chargers
 end
 
 --- Removal events fire while the roboport still exists; rebuild after it is gone.

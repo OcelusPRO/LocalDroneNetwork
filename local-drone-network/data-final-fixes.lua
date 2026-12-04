@@ -100,3 +100,74 @@ for _, chest in pairs(data.raw["logistic-container"]) do
   end
 end
 if #twins > 0 then data:extend(twins) end
+
+---------------------------------------------------------------------------
+-- Chargers: a hidden, charge-only copy of every buildable roboport with
+-- charging pads (vanilla, K2, charging towers such as Robocharger). No area,
+-- no robots, no graphics: it only lends its pads to local robots.
+---------------------------------------------------------------------------
+local function empty_sprite()
+  return { filename = "__core__/graphics/empty.png", size = 1 }
+end
+
+local function has_pads(roboport)
+  return (roboport.charging_offsets and next(roboport.charging_offsets) ~= nil)
+    or (roboport.charging_station_count or 0) > 0
+end
+
+local chargers = {}
+for name, roboport in pairs(data.raw["roboport"]) do
+  if name:sub(1, #shared.prefix) ~= shared.prefix and has_flag(roboport, "player-creation") and has_pads(roboport) then
+    local energy_source = table.deepcopy(roboport.energy_source)
+    energy_source.emissions_per_minute = nil
+    energy_source.render_no_power_icon = false
+    energy_source.render_no_network_icon = false
+    chargers[#chargers + 1] = {
+      type = "roboport",
+      name = shared.charger_name(name),
+      localised_name = { "entity-name.ldn-charger", { "entity-name." .. name } },
+      icons = roboport.icons,
+      icon = roboport.icon,
+      icon_size = roboport.icon_size,
+      hidden = true,
+      hidden_in_factoriopedia = true,
+      flags = {
+        "not-on-map", "not-blueprintable", "not-deconstructable", "not-upgradable",
+        "hide-alt-info", "not-flammable", "no-copy-paste", "not-in-kill-statistics",
+        "not-repairable", "placeable-off-grid",
+      },
+      selectable_in_game = false,
+      max_health = roboport.max_health or 100,
+      collision_box = roboport.collision_box,
+      selection_box = roboport.selection_box,
+      collision_mask = { layers = {} },
+      energy_source = energy_source,
+      energy_usage = "1W",
+      recharge_minimum = roboport.recharge_minimum,
+      charging_energy = roboport.charging_energy,
+      charging_offsets = table.deepcopy(roboport.charging_offsets),
+      charging_station_count = roboport.charging_station_count,
+      charging_distance = roboport.charging_distance,
+      charging_station_shift = roboport.charging_station_shift,
+      charging_threshold_distance = roboport.charging_threshold_distance,
+      charge_approach_distance = roboport.charge_approach_distance,
+      stationing_offset = roboport.stationing_offset,
+      spawn_and_station_height = roboport.spawn_and_station_height,
+      spawn_and_station_shadow_height_offset = roboport.spawn_and_station_shadow_height_offset,
+      request_to_open_door_timeout = roboport.request_to_open_door_timeout,
+      logistics_radius = 0,
+      construction_radius = 0,
+      robot_slots_count = 0,
+      material_slots_count = 0,
+      draw_logistic_radius_visualization = false,
+      draw_construction_radius_visualization = false,
+      base = empty_sprite(),
+      base_patch = empty_sprite(),
+      base_animation = empty_sprite(),
+      door_animation_up = empty_sprite(),
+      door_animation_down = empty_sprite(),
+      recharging_animation = empty_sprite(),
+    }
+  end
+end
+if #chargers > 0 then data:extend(chargers) end

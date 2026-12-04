@@ -6,6 +6,7 @@ local gui = require("scripts.gui")
 local deconstruction = require("scripts.deconstruction")
 local preview = require("scripts.preview")
 local network_view = require("scripts.network_view")
+local chargers = require("scripts.chargers")
 
 ---------------------------------------------------------------------------
 -- Lifecycle
@@ -17,6 +18,7 @@ local function init_storage()
   deconstruction.init_storage()
   preview.init_storage()
   network_view.init_storage()
+  chargers.init_storage()
 end
 
 script.on_init(function()
@@ -54,6 +56,8 @@ local function on_built(event)
     roboports.on_built(entity)
     network_view.mark_dirty(entity.surface_index)
     preview.refresh_all()
+  elseif chargers.is_candidate(entity) then
+    chargers.mark_dirty(entity.surface_index)
   elseif chests.is_eligible(entity) then
     local mode = event.tags and event.tags[shared.tag]
     if mode then chests.set_mode(entity, mode) end
@@ -67,6 +71,7 @@ local function on_removed(event)
     -- Still there during the event: rebuild once it is actually gone.
     network_view.on_roboport_removing(entity)
   elseif unit then
+    chargers.remove(unit)
     chests.dissolve(unit)
     deconstruction.forget(unit)
   end
@@ -100,6 +105,7 @@ end
 script.on_event(defines.events.on_object_destroyed, function(event)
   network_view.on_object_destroyed(event.registration_number)
   if event.type == defines.target_type.entity and event.useful_id then
+    chargers.remove(event.useful_id)
     chests.dissolve(event.useful_id)
     deconstruction.forget(event.useful_id)
   end
@@ -189,7 +195,10 @@ script.on_event(shared.logistic_view_input, function(event)
   network_view.toggle(player)
   preview.refresh(event.player_index) -- held/hover overlays step aside while the view is on
 end)
-script.on_nth_tick(30, network_view.flush)
+script.on_nth_tick(30, function()
+  network_view.flush()
+  chargers.flush()
+end)
 script.on_event(defines.events.on_selected_entity_changed, function(event)
   preview.hover(event.player_index)
 end)

@@ -31,6 +31,12 @@ merges with the main one, even where both overlap. Logistic chests choose
 - Each local force mirrors its owner's research with `LuaForce.copy_from`
   (relations re-applied afterwards), so robot speed, battery and cargo bonuses
   match. It raises no research event.
+- Robots only charge at roboports of their own network. Every roboport of
+  the owner force (charging towers from other mods included: roboports without
+  area) whose center lies inside local coverage gets a hidden charger on the
+  local force: same charging pads, no area, no robots, no graphics. It joins
+  the local network covering it and draws power only while charging.
+  Chargers are reconciled with the coverage overlay (30-tick debounce).
 - Range (5 to 25 tiles square, steps of 5) = 5 roboport prototypes swapped in
   place (robots, energy, wires kept).
 - Construction robots cannot deconstruct another force's entities, so
@@ -45,7 +51,7 @@ local-drone-network/   the mod
   shared.lua           names and constants shared by data and control
   prototypes/          roboport variants, graphics (swap here for a new asset), tech
   data-final-fixes.lua twin chests for every logistic chest (incl. other mods), tech cost
-  scripts/             forces, chests, roboports, deconstruction, gui
+  scripts/             forces, chests, chargers, roboports, deconstruction, gui, overlays
 tests/                 headless test harness
 ```
 

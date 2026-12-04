@@ -34,6 +34,17 @@ function shared.twin_name(chest_name)
   return shared.twin_prefix .. chest_name
 end
 
+-- Hidden charge-only roboport on the local force, under a roboport (or a
+-- charging tower from another mod) of the owner force that stands inside
+-- local coverage, so local robots charge there too.
+shared.charger_prefix = "ldn-charger-"
+
+--- @param roboport_name string
+--- @return string
+function shared.charger_name(roboport_name)
+  return shared.charger_prefix .. roboport_name
+end
+
 shared.cycle_input = "ldn-cycle-network"
 -- Mirrors the game's logistic network view key (L) to show local networks too.
 shared.logistic_view_input = "ldn-logistic-networks"
