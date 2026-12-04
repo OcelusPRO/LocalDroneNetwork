@@ -2,6 +2,7 @@
 local shared = require("shared")
 local chests = require("scripts.chests")
 local roboports = require("scripts.roboports")
+local preview = require("scripts.preview")
 
 local gui = {}
 
@@ -104,7 +105,10 @@ function gui.on_selection(event)
   local entity = player and opened_entity(player)
   if not (entity and roboports.is_local_roboport(entity)) then return end
   local replacement = roboports.set_range(entity, shared.ranges[element.selected_index])
-  if replacement then player.opened = replacement end
+  if replacement then
+    player.opened = replacement
+    preview.refresh_all()
+  end
 end
 
 return gui

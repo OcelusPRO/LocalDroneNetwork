@@ -1,6 +1,7 @@
 -- Headless scenario: build both networks, run, then assert.
 -- Run via tests/run.ps1 (creates a map, then benchmarks it).
 local LDN = "local-drone-network"
+local geometry = require("__local-drone-network__/scripts/geometry")
 
 local function out(...)
   log("LDN-TEST " .. table.concat({ ... }, " "))
@@ -83,6 +84,8 @@ local function setup()
   s.ins_target = make("wooden-chest", { 10, -14 })
 
   s.global_port.insert({ name = "construction-robot", count = 10 })
+  -- Replaced by the real roboport during creation, so create_entity returns nil.
+  surface.create_entity({ name = "ldn-roboport-placer", position = { 30, -30 }, force = force, raise_built = true })
   s.decon_target = make("passive-provider-chest", { -1, -12 })
   set(s.decon_target, "local")
   s.decon_port = make("ldn-roboport-25", { 20, 20 })
@@ -93,12 +96,36 @@ local function setup()
   out("setup done")
 end
 
+local function geometry_checks()
+  local parts = geometry.union({ { 0, 0, 10, 10 }, { 5, 5, 15, 15 }, { 0, 0, 10, 10 } })
+  local area, overlap = 0, false
+  for i, a in pairs(parts) do
+    area = area + (a[3] - a[1]) * (a[4] - a[2])
+    for j, b in pairs(parts) do
+      if i < j and a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4] then overlap = true end
+    end
+  end
+  check("union area", area == 175, area)
+  check("union has no overlap", not overlap)
+  local links = geometry.spanning_links({
+    { x = 0, y = 0, r = 5 }, { x = 8, y = 0, r = 5 }, { x = 30, y = 0, r = 5 }, { x = 8, y = 8, r = 5 },
+  })
+  local touches_isolated = false
+  for _, l in pairs(links) do if l[1] == 3 or l[2] == 3 then touches_isolated = true end end
+  check("links form a tree", #links == 2, #links)
+  check("isolated roboport unlinked", not touches_isolated)
+end
+
 local function static_checks(s)
+  geometry_checks()
   local local_force = remote.call(LDN, "get_local_force", "player")
   check("roboport moved to local force", s.local_port.force == local_force, s.local_port.force.name)
   check("modes", remote.call(LDN, "get_mode", s.copper_local) == "local"
     and remote.call(LDN, "get_mode", s.req_both) == "both"
     and remote.call(LDN, "get_mode", s.iron_global) == "global")
+  local placed = s.local_port.surface.find_entities_filtered({ name = "ldn-roboport-25", position = { 30, -30 } })[1]
+  check("placer becomes local roboport", placed and placed.force == local_force
+    and #s.local_port.surface.find_entities_filtered({ name = "ldn-roboport-placer" }) == 0)
   local gnet, lnet = s.global_port.logistic_network, s.local_port.logistic_network
   check("networks distinct", gnet and lnet and gnet ~= lnet)
 

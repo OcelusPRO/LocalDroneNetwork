@@ -94,6 +94,33 @@ prototypes[#prototypes + 1] = {
   picture = base_graphics.base,
 }
 
+prototypes[#prototypes + 1] = {
+  type = "simple-entity-with-owner",
+  name = shared.placer_name,
+  localised_name = { "entity-name.ldn-roboport" },
+  localised_description = { "entity-description.ldn-roboport" },
+  icons = graphics.icons(),
+  flags = { "placeable-player", "player-creation", "not-blueprintable", "not-upgradable", "no-copy-paste" },
+  hidden = true,
+  hidden_in_factoriopedia = true,
+  minable = { mining_time = 0.1, result = shared.roboport_item },
+  placeable_by = { item = shared.roboport_item, count = 1 },
+  max_health = 300,
+  collision_box = { { -0.85, -0.85 }, { 0.85, 0.85 } },
+  selection_box = { { -1, -1 }, { 1, 1 } },
+  picture = base_graphics.base,
+  radius_visualisation_specification = {
+    sprite = {
+      filename = "__core__/graphics/visualization-logistic-radius.png",
+      priority = "extra-high-no-scale",
+      x = 1, y = 1, width = 10, height = 10,
+      tint = graphics.area_tint,
+    },
+    distance = shared.default_range / 2,
+    draw_in_cursor = true,
+  },
+}
+
 local remnants = graphics.remnants()
 if remnants then prototypes[#prototypes + 1] = remnants end
 
@@ -103,7 +130,7 @@ prototypes[#prototypes + 1] = {
   icons = graphics.icons(),
   subgroup = "logistic-network",
   order = "c[signal]-a[roboport]-b[ldn]",
-  place_result = shared.roboport_name(shared.default_range),
+  place_result = shared.placer_name,
   stack_size = 10,
   weight = 100 * kg,
   inventory_move_sound = data.raw["item"]["roboport"].inventory_move_sound,

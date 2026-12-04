@@ -9,10 +9,15 @@ shared.technology = "ldn-local-drone-network"
 
 -- Side length (in tiles) of the square logistic area, selectable in steps of 5.
 shared.ranges = { 5, 10, 15, 20, 25 }
+shared.default_range = 25
+
+-- What the item actually places. The cursor preview of a real roboport is on
+-- the player's force, so the engine would draw its connection to the global
+-- network; this plain entity is swapped for the local roboport once built.
+shared.placer_name = "ldn-roboport-placer"
 
 -- Placeholder container replacing a local roboport marked for deconstruction.
 shared.dismantle_name = "ldn-roboport-dismantle"
-shared.default_range = 25
 
 --- @param range integer side length of the logistic area
 --- @return string

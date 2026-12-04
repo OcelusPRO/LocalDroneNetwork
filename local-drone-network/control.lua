@@ -4,6 +4,7 @@ local chests = require("scripts.chests")
 local roboports = require("scripts.roboports")
 local gui = require("scripts.gui")
 local deconstruction = require("scripts.deconstruction")
+local preview = require("scripts.preview")
 
 ---------------------------------------------------------------------------
 -- Lifecycle
@@ -13,6 +14,7 @@ local function init_storage()
   forces.init_storage()
   chests.init_storage()
   deconstruction.init_storage()
+  preview.init_storage()
 end
 
 script.on_init(init_storage)
@@ -40,8 +42,11 @@ end)
 local function on_built(event)
   local entity = event.entity or event.destination
   if not (entity and entity.valid) then return end
-  if roboports.is_local_roboport(entity) then
+  if entity.name == shared.placer_name then
+    roboports.from_placer(entity) -- raises script_raised_built for the roboport
+  elseif roboports.is_local_roboport(entity) then
     roboports.on_built(entity)
+    preview.refresh_all()
   elseif chests.is_eligible(entity) then
     local mode = event.tags and event.tags[shared.tag]
     if mode then chests.set_mode(entity, mode) end
@@ -60,6 +65,7 @@ end
 local build_filter = {
   { filter = "type", type = "logistic-container" },
   { filter = "type", type = "roboport" },
+  { filter = "name", name = shared.placer_name },
 }
 local removal_filter = {
   { filter = "type", type = "logistic-container" },
@@ -97,6 +103,7 @@ script.on_event(defines.events.on_entity_settings_pasted, function(event)
     chests.on_settings_changed(destination)
   elseif roboports.is_local_roboport(source) and roboports.is_local_roboport(destination) then
     roboports.set_range(destination, roboports.get_range(source))
+    preview.refresh_all()
   end
 end)
 
@@ -139,12 +146,17 @@ script.on_event(shared.cycle_input, function(event)
     end
     local replacement = roboports.set_range(entity, next_range)
     if replacement then
+      preview.refresh_all()
       player.selected = replacement
       text = { "ldn-message.range-set", next_range }
     end
   end
   if text then player.create_local_flying_text({ text = text, create_at_cursor = true }) end
 end)
+
+script.on_event({ defines.events.on_player_cursor_stack_changed, defines.events.on_player_changed_surface },
+  function(event) preview.refresh(event.player_index) end)
+script.on_event(defines.events.on_player_left_game, function(event) preview.forget(event.player_index) end)
 
 script.on_event(defines.events.on_gui_opened, gui.on_opened)
 script.on_event(defines.events.on_gui_checked_state_changed, gui.on_checked)

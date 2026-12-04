@@ -7,6 +7,8 @@
 local graphics = {}
 
 graphics.tint = { r = 0.78, g = 0.55, b = 1.0, a = 1.0 }
+-- Colour of local logistic areas (placement preview and in-cursor overlay).
+graphics.area_tint = { r = 0.6, g = 0.3, b = 1.0, a = 1.0 }
 graphics.icon = "__base__/graphics/icons/roboport.png"
 
 local SCALE = 0.5
