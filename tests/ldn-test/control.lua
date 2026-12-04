@@ -84,8 +84,9 @@ local function setup()
   s.ins_target = make("wooden-chest", { 10, -14 })
 
   s.global_port.insert({ name = "construction-robot", count = 10 })
-  -- Replaced by the real roboport during creation, so create_entity returns nil.
-  surface.create_entity({ name = "ldn-roboport-placer", position = { 30, -30 }, force = force, raise_built = true })
+  -- Ghost on the local force, as placed by a player swapped while holding the item.
+  surface.create_entity({ name = "entity-ghost", inner_name = "ldn-roboport-25", position = { 30, -30 },
+    force = remote.call(LDN, "get_local_force", "player"), raise_built = true })
   s.decon_target = make("passive-provider-chest", { -1, -12 })
   set(s.decon_target, "local")
   s.decon_port = make("ldn-roboport-25", { 20, 20 })
@@ -123,9 +124,17 @@ local function static_checks(s)
   check("modes", remote.call(LDN, "get_mode", s.copper_local) == "local"
     and remote.call(LDN, "get_mode", s.req_both) == "both"
     and remote.call(LDN, "get_mode", s.iron_global) == "global")
-  local placed = s.local_port.surface.find_entities_filtered({ name = "ldn-roboport-25", position = { 30, -30 } })[1]
-  check("placer becomes local roboport", placed and placed.force == local_force
-    and #s.local_port.surface.find_entities_filtered({ name = "ldn-roboport-placer" }) == 0)
+  local ghost = s.local_port.surface.find_entities_filtered({ ghost_name = "ldn-roboport-25", position = { 30, -30 } })[1]
+  check("local-force roboport ghost handed to owner", ghost and ghost.force.name == "player", ghost and ghost.force.name)
+  check("default recipe mirrored", local_force.recipes["iron-gear-wheel"].enabled)
+  local tech = game.forces.player.technologies["logistic-robotics"]
+  tech.researched = true
+  local mirrored = true
+  for _, effect in pairs(tech.prototype.effects) do
+    if effect.type == "unlock-recipe" and not local_force.recipes[effect.recipe].enabled then mirrored = false end
+  end
+  check("research unlocks mirrored", mirrored)
+  check("chart shared", local_force.share_chart and game.forces.player.share_chart)
   local gnet, lnet = s.global_port.logistic_network, s.local_port.logistic_network
   check("networks distinct", gnet and lnet and gnet ~= lnet)
 

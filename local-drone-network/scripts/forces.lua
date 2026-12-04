@@ -32,6 +32,46 @@ function forces.sync_bonuses(owner)
   end
 end
 
+--- Mirrors recipe and quality unlocks so a player temporarily moved to the
+--- local force (see scripts/swap.lua) keeps their crafting options.
+--- @param owner LuaForce
+function forces.sync_unlocks(owner)
+  local name = storage.local_of[owner.name]
+  local local_force = name and game.forces[name]
+  if not local_force then return end
+  -- Shared map: a player moved to the local force still sees the owner's chart.
+  owner.share_chart = true
+  local_force.share_chart = true
+  local local_recipes = local_force.recipes
+  for recipe_name, recipe in pairs(owner.recipes) do
+    local_recipes[recipe_name].enabled = recipe.enabled
+  end
+  for quality in pairs(prototypes.quality) do
+    if owner.is_quality_unlocked(quality) and not local_force.is_quality_unlocked(quality) then
+      local_force.unlock_quality(quality)
+    end
+  end
+  forces.sync_bonuses(owner)
+end
+
+--- Incremental version of sync_unlocks for one technology.
+--- @param technology LuaTechnology
+function forces.sync_technology(technology)
+  local owner = technology.force
+  local name = storage.local_of[owner.name]
+  local local_force = name and game.forces[name]
+  if not local_force then return end
+  for _, effect in pairs(technology.prototype.effects) do
+    if effect.type == "unlock-recipe" then
+      local_force.recipes[effect.recipe].enabled = owner.recipes[effect.recipe].enabled
+    elseif effect.type == "unlock-quality" and owner.is_quality_unlocked(effect.quality)
+      and not local_force.is_quality_unlocked(effect.quality) then
+      local_force.unlock_quality(effect.quality)
+    end
+  end
+  forces.sync_bonuses(owner)
+end
+
 local function befriend(a, b)
   a.set_friend(b, true)
   b.set_friend(a, true)
@@ -61,7 +101,7 @@ function forces.local_of(force)
       if force.get_friend(other) then befriend(local_force, other) end
     end
   end
-  forces.sync_bonuses(force)
+  forces.sync_unlocks(force)
   return local_force
 end
 

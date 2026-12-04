@@ -58,6 +58,13 @@ function chests.get_mode(entity)
   return MODE.global
 end
 
+--- @param entity LuaEntity
+--- @return LuaEntity? twin of a "both" chest
+function chests.get_twin(entity)
+  local record = storage.twins[entity.unit_number]
+  return record and record.twin.valid and record.twin or nil
+end
+
 ---------------------------------------------------------------------------
 -- Item transfer (stack by stack, so spoilage, durability and item data survive)
 ---------------------------------------------------------------------------

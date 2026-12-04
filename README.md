@@ -16,11 +16,13 @@ merges with the main one, even where both overlap. Logistic chests choose
     deliveries are merged into the chest;
   - provider / storage: stock is split evenly between chest and twin.
   Items move stack by stack, so spoilage and item data are kept.
-- The item places a plain stand-in entity that is swapped for the roboport on
-  build: a real roboport in the cursor belongs to the player's force, so the
-  engine would preview its connection to the global network. While a local
-  roboport or a logistic chest is held, the local logistic areas are drawn
-  for that player instead.
+- Placement preview: while a player holds a local roboport they are moved to
+  the local force (per-player setting, on by default), so the engine draws its
+  own connection lines and areas for the local network. They go back as soon
+  as the item leaves the cursor, on death or when leaving; a watchdog checks
+  every 5 s. Recipes, qualities and robot bonuses are mirrored to the local
+  force and the map is shared, so nothing looks different meanwhile. While a
+  logistic chest is held, local areas are drawn by script (union, no overlap).
 - Range (5 to 25 tiles square, steps of 5) = 5 roboport prototypes swapped in
   place (robots, energy, wires kept).
 - Construction robots cannot deconstruct another force's entities, so

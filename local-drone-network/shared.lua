@@ -11,11 +11,6 @@ shared.technology = "ldn-local-drone-network"
 shared.ranges = { 5, 10, 15, 20, 25 }
 shared.default_range = 25
 
--- What the item actually places. The cursor preview of a real roboport is on
--- the player's force, so the engine would draw its connection to the global
--- network; this plain entity is swapped for the local roboport once built.
-shared.placer_name = "ldn-roboport-placer"
-
 -- Placeholder container replacing a local roboport marked for deconstruction.
 shared.dismantle_name = "ldn-roboport-dismantle"
 
@@ -35,6 +30,9 @@ function shared.twin_name(chest_name)
 end
 
 shared.cycle_input = "ldn-cycle-network"
+
+-- Fill colour of local logistic areas (script overlay and placement preview).
+shared.area_color = { r = 0.18, g = 0.08, b = 0.3, a = 0.18 }
 
 -- Network membership of a logistic chest.
 shared.mode = {

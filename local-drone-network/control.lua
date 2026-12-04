@@ -5,6 +5,7 @@ local roboports = require("scripts.roboports")
 local gui = require("scripts.gui")
 local deconstruction = require("scripts.deconstruction")
 local preview = require("scripts.preview")
+local swap = require("scripts.swap")
 
 ---------------------------------------------------------------------------
 -- Lifecycle
@@ -15,6 +16,7 @@ local function init_storage()
   chests.init_storage()
   deconstruction.init_storage()
   preview.init_storage()
+  swap.init_storage()
 end
 
 script.on_init(init_storage)
@@ -30,7 +32,7 @@ script.on_configuration_changed(function()
     if force then
       local tech = force.technologies[shared.technology]
       if tech and tech.researched then force.recipes[shared.roboport_item].enabled = true end
-      forces.sync_bonuses(force)
+      forces.sync_unlocks(force)
     end
   end
 end)
@@ -42,8 +44,12 @@ end)
 local function on_built(event)
   local entity = event.entity or event.destination
   if not (entity and entity.valid) then return end
-  if entity.name == shared.placer_name then
-    roboports.from_placer(entity) -- raises script_raised_built for the roboport
+  if entity.type == "entity-ghost" then
+    -- Placed by a player swapped to the local force: give it to the owner,
+    -- whose construction robots will build it.
+    if roboports.is_local_roboport_name(entity.ghost_name) and forces.is_local(entity.force) then
+      entity.force = forces.owner_of(entity.force)
+    end
   elseif roboports.is_local_roboport(entity) then
     roboports.on_built(entity)
     preview.refresh_all()
@@ -65,15 +71,21 @@ end
 local build_filter = {
   { filter = "type", type = "logistic-container" },
   { filter = "type", type = "roboport" },
-  { filter = "name", name = shared.placer_name },
+}
+-- Players (and scripts) may place ghosts of local roboports on the local force.
+local player_build_filter = {
+  { filter = "type", type = "logistic-container" },
+  { filter = "type", type = "roboport" },
+  { filter = "ghost" },
 }
 local removal_filter = {
   { filter = "type", type = "logistic-container" },
   { filter = "name", name = shared.dismantle_name },
 }
 
-for _, name in pairs({ "on_built_entity", "on_robot_built_entity", "on_space_platform_built_entity",
-  "script_raised_built", "script_raised_revive" }) do
+script.on_event(defines.events.on_built_entity, on_built, player_build_filter)
+script.on_event(defines.events.script_raised_built, on_built, player_build_filter)
+for _, name in pairs({ "on_robot_built_entity", "on_space_platform_built_entity", "script_raised_revive" }) do
   script.on_event(defines.events[name], on_built, build_filter)
 end
 
@@ -151,12 +163,36 @@ script.on_event(shared.cycle_input, function(event)
       text = { "ldn-message.range-set", next_range }
     end
   end
-  if text then player.create_local_flying_text({ text = text, create_at_cursor = true }) end
+  if text then
+    player.create_local_flying_text({ text = text, create_at_cursor = true })
+    preview.refresh_all()
+  end
 end)
 
 script.on_event({ defines.events.on_player_cursor_stack_changed, defines.events.on_player_changed_surface },
-  function(event) preview.refresh(event.player_index) end)
-script.on_event(defines.events.on_player_left_game, function(event) preview.forget(event.player_index) end)
+  function(event)
+    swap.update(game.get_player(event.player_index))
+    preview.refresh(event.player_index)
+  end)
+
+-- Never leave a player on the local force across these.
+script.on_event({ defines.events.on_pre_player_left_game, defines.events.on_player_died,
+  defines.events.on_pre_player_removed, defines.events.on_pre_player_died }, function(event)
+  local player = game.get_player(event.player_index)
+  if player then swap.restore(player) end
+  preview.forget(event.player_index)
+end)
+script.on_event(defines.events.on_selected_entity_changed, function(event)
+  preview.hover(event.player_index)
+end)
+script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
+  if event.player_index and event.setting == "ldn-swap-force-preview" then
+    swap.update(game.get_player(event.player_index))
+    preview.refresh(event.player_index)
+  end
+end)
+-- Safety net, every 5 s; only looks at players currently on a local force.
+script.on_nth_tick(300, swap.watchdog)
 
 script.on_event(defines.events.on_gui_opened, gui.on_opened)
 script.on_event(defines.events.on_gui_checked_state_changed, gui.on_checked)
@@ -184,14 +220,11 @@ end)
 -- Forces: research bonuses and diplomacy
 ---------------------------------------------------------------------------
 
-script.on_event(defines.events.on_research_finished, function(event)
-  forces.sync_bonuses(event.research.force)
-end)
-script.on_event(defines.events.on_research_reversed, function(event)
-  forces.sync_bonuses(event.research.force)
+script.on_event({ defines.events.on_research_finished, defines.events.on_research_reversed }, function(event)
+  forces.sync_technology(event.research)
 end)
 script.on_event({ defines.events.on_technology_effects_reset, defines.events.on_force_reset }, function(event)
-  forces.sync_bonuses(event.force)
+  forces.sync_unlocks(event.force)
 end)
 script.on_event({ defines.events.on_force_friends_changed, defines.events.on_force_cease_fire_changed },
   forces.on_relations_changed)

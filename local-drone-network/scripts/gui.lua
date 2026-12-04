@@ -93,6 +93,7 @@ function gui.on_checked(event)
   local entity = player and opened_entity(player)
   if not entity then return end
   chests.set_mode(entity, mode)
+  preview.refresh_all()
   -- Re-render: the radio group is exclusive and the change may have failed.
   build_chest_panel(player, entity)
 end
