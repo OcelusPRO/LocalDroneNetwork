@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.3
+Date: 2026-12-05
+  Bugfixes:
+    - A transfer chest marked for deconstruction stops forwarding its items and its hidden output empties back into it, so construction robots take everything out before mining it.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.2
 Date: 2026-12-04
   Features:

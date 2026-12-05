@@ -10,6 +10,10 @@
 --   to-global : chest on the local force, output on the owner force.
 --
 -- Changing the direction swaps both forces; nothing is moved or dropped.
+--
+-- While the chest is marked for deconstruction the sweep stops and the
+-- output is emptied back into the chest every tick, so construction robots
+-- take everything out before mining it.
 local shared = require("shared")
 local forces = require("scripts.forces")
 
@@ -33,6 +37,7 @@ function transfer.init_storage()
   storage.transfer_list = storage.transfer_list or {} -- dense list of unit_numbers for the sweep
   storage.transfer_slot = storage.transfer_slot or {} -- unit_number -> index in transfer_list
   storage.transfer_cursor = storage.transfer_cursor or 1
+  storage.transfer_draining = storage.transfer_draining or {} -- unit_number -> true (marked for deconstruction)
 end
 
 --- @param entity LuaEntity?
@@ -181,6 +186,7 @@ function transfer.on_removing(unit, player)
   local record = storage.transfers[unit]
   if not record then return end
   storage.transfers[unit] = nil
+  storage.transfer_draining[unit] = nil
   list_remove(unit)
   local output = record.output
   if not output.valid then return end
@@ -205,6 +211,7 @@ function transfer.forget(unit)
   local record = storage.transfers[unit]
   if not record then return end
   storage.transfers[unit] = nil
+  storage.transfer_draining[unit] = nil
   list_remove(unit)
   if record.output.valid then record.output.destroy() end
 end
@@ -219,6 +226,28 @@ function transfer.ensure_output(entity)
   create_output(entity, output_force)
 end
 
+--- Moves the output's items back into the chest, as far as it has room.
+local function drain(record)
+  local output = record.output.get_inventory(CHEST)
+  if not output.is_empty() then move_all(output, record.main.get_inventory(CHEST)) end
+end
+
+--- The chest was marked for deconstruction: its output empties into it.
+--- @param entity LuaEntity
+function transfer.on_marked(entity)
+  if not transfer.is_transfer(entity) then return end
+  local record = storage.transfers[entity.unit_number]
+  if not record then return end
+  storage.transfer_draining[entity.unit_number] = true
+  if record.output.valid then drain(record) end
+end
+
+--- Deconstruction cancelled: the sweep resumes.
+--- @param entity LuaEntity
+function transfer.on_unmarked(entity)
+  if transfer.is_transfer(entity) then storage.transfer_draining[entity.unit_number] = nil end
+end
+
 --- Drops records of vanished chests and recreates missing outputs.
 function transfer.validate()
   for unit, record in pairs(storage.transfers) do
@@ -231,6 +260,10 @@ function transfer.validate()
       create_output(record.main, output_force)
     end
   end
+  storage.transfer_draining = {}
+  for unit, record in pairs(storage.transfers) do
+    if record.main.to_be_deconstructed() then storage.transfer_draining[unit] = true end
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -239,6 +272,14 @@ end
 
 --- Visits every transfer chest about once per SWEEP_PERIOD ticks.
 function transfer.on_tick()
+  for unit in pairs(storage.transfer_draining) do
+    local record = storage.transfers[unit]
+    if record and record.main.valid and record.output.valid then
+      drain(record)
+    else
+      storage.transfer_draining[unit] = nil
+    end
+  end
   local list = storage.transfer_list
   local size = #list
   if size == 0 then return end
@@ -250,7 +291,7 @@ function transfer.on_tick()
     local record = storage.transfers[unit]
     if record.main.valid and record.output.valid then
       local from = record.main.get_inventory(CHEST)
-      if not from.is_empty() then move_all(from, record.output.get_inventory(CHEST)) end
+      if not (from.is_empty() or storage.transfer_draining[unit]) then move_all(from, record.output.get_inventory(CHEST)) end
       cursor = cursor + 1
     else
       transfer.forget(unit) -- swap-removes the current entry: stay on this index

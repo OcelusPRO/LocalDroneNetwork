@@ -299,8 +299,40 @@ local function transfer_late_checks(s)
     and not storage.xfer_output.valid, held .. " / " .. storage.xfer_wood)
 end
 
+-- Deconstructing filled chests: robots empty them first, nothing on the ground.
+-- A Local chest, and a transfer chest whose hidden output holds items.
+local function decon_setup()
+  local surface = game.surfaces.nauvis
+  local d = {}
+  d.chest = surface.create_entity({ name = "passive-provider-chest", position = { -20, 12 }, force = "player", raise_built = true })
+  d.chest.insert({ name = "iron-gear-wheel", count = 10 })
+  remote.call(LDN, "set_mode", d.chest, "local")
+  d.xfer = surface.create_entity({ name = "ldn-transfer-chest-passive", position = { -24, 12 }, force = "player", raise_built = true })
+  d.xfer.insert({ name = "iron-stick", count = 5 })
+  output_of(d.xfer).insert({ name = "iron-stick", count = 15 })
+  d.output = output_of(d.xfer)
+  check("mark filled local chest", remote.call(LDN, "mark_for_deconstruction", d.chest))
+  d.xfer.order_deconstruction("player")
+  storage.decon = d
+end
+
+local function decon_late_checks()
+  local d = storage.decon
+  local surface = game.surfaces.nauvis
+  local ground = 0
+  for _, e in pairs(surface.find_entities_filtered({ type = "item-entity", area = { { -27, 9 }, { -17, 15 } } })) do
+    ground = ground + e.stack.count
+  end
+  check("filled chests deconstructed", not d.chest.valid and not d.xfer.valid and not d.output.valid)
+  check("deconstruction empties chests first: nothing on the ground", ground == 0, ground)
+  local held = in_global_storage(surface, "iron-gear-wheel")
+  local sticks = in_global_storage(surface, "iron-stick")
+  check("deconstructed chests' items reach storage", held == 10 and sticks == 20, held .. " gears, " .. sticks .. " sticks")
+end
+
 local function static_checks(s)
   transfer_static_checks(s)
+  decon_setup()
   probe_setup()
   legacy_checks()
   research_checks()
@@ -442,6 +474,7 @@ end
 
 local function late_checks(s)
   transfer_late_checks(s)
+  decon_late_checks()
   check("charger removed when coverage shrinks", find_charger(s.c, s.c.tower) == nil)
   out("RESULT", results.pass, "passed,", results.fail, "failed")
 end
@@ -459,6 +492,11 @@ script.on_event(defines.events.on_tick, function(event)
   end
   if event.tick == 200 then probe_check() end
   if event.tick == 3000 then final_checks(s) end
+  if event.tick == 60 then
+    local d = storage.decon
+    check("marked transfer chest drains its output", d.output.valid and d.output.get_item_count() == 0
+      and d.xfer.get_item_count("iron-stick") == 20, d.output.get_item_count() .. " / " .. d.xfer.get_item_count())
+  end
   if event.tick == 3900 then late_checks(s) end
 end)
 

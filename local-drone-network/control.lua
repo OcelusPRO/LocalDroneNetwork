@@ -91,6 +91,10 @@ local build_filter = {
   { filter = "type", type = "roboport" },
   { filter = "name", name = shared.placer_name },
 }
+local transfer_filter = {}
+for _, variant in pairs(shared.transfer_variants) do
+  transfer_filter[#transfer_filter + 1] = { filter = "name", name = shared.transfer_chest_name(variant) }
+end
 local removal_filter = {
   { filter = "type", type = "logistic-container" },
   { filter = "name", name = shared.dismantle_name },
@@ -123,8 +127,14 @@ end)
 script.on_event(defines.events.on_player_deconstructed_area, deconstruction.on_area)
 script.on_event(defines.events.on_cancelled_deconstruction, function(event)
   deconstruction.on_cancelled(event)
-  if event.entity and event.entity.valid then transfer.ensure_output(event.entity) end
+  if event.entity and event.entity.valid then
+    transfer.on_unmarked(event.entity)
+    transfer.ensure_output(event.entity)
+  end
 end, removal_filter)
+script.on_event(defines.events.on_marked_for_deconstruction, function(event)
+  transfer.on_marked(event.entity)
+end, transfer_filter)
 
 ---------------------------------------------------------------------------
 -- Settings transfer: copy-paste and blueprints
