@@ -91,18 +91,23 @@ local function setup()
   s.req_local = make("requester-chest", { 3, 6 })
   request(s.req_local, { { "iron-plate", 10 }, { "copper-plate", 10 } })
   set(s.req_local, "local")
-  s.req_both = make("requester-chest", { 0, 8 })
-  request(s.req_both, { { "iron-plate", 20 }, { "copper-plate", 20 } })
-  set(s.req_both, "both")
-
-  s.coal_both = make("passive-provider-chest", { 0, -8 })
-  s.coal_both.insert({ name = "coal", count = 50 })
-  set(s.coal_both, "both")
-  s.coal_req_global = make("requester-chest", { -5, 9 })
-  request(s.coal_req_global, { { "coal", 10 } })
-  s.coal_req_local = make("requester-chest", { 5, 9 })
-  request(s.coal_req_local, { { "coal", 10 } })
-  set(s.coal_req_local, "local")
+  -- Transfer chests. White: wood requested in the global network, offered in
+  -- the local one. Black: bricks requested in the local network, pushed to
+  -- global storage.
+  s.wood_global = make("passive-provider-chest", { -3, -9 })
+  s.wood_global.insert({ name = "wood", count = 50 })
+  s.wood_req_local = make("requester-chest", { 6, -9 })
+  request(s.wood_req_local, { { "wood", 10 } })
+  set(s.wood_req_local, "local")
+  s.xfer_white = make("ldn-transfer-chest-passive", { 14, -3 })
+  request(s.xfer_white, { { "wood", 20 } })
+  s.bricks_local = make("passive-provider-chest", { 12, -8 })
+  s.bricks_local.insert({ name = "stone-brick", count = 50 })
+  set(s.bricks_local, "local")
+  s.xfer_black = make("ldn-transfer-chest-active", { 14, 3 })
+  remote.call(LDN, "set_direction", s.xfer_black, "to-global")
+  request(s.xfer_black, { { "stone-brick", 20 } })
+  s.global_storage = make("storage-chest", { -12, -6 })
 
   -- Cross-force inserter: player inserter pulls from a local-force chest.
   s.ins_source = make("wooden-chest", { 10, -12 })
@@ -173,13 +178,136 @@ local function research_checks()
   check("reversal synced", not local_force.technologies["worker-robots-speed-1"].researched)
 end
 
+-- Mode changes (even one per tick, like rapid clicks) never move, drop or
+-- duplicate the chest's content.
+local PROBE_MODES = { "local", "global", "local", "local", "global" }
+local function probe_setup()
+  local surface = game.surfaces.nauvis
+  storage.probe = {}
+  for i, name in pairs({ "passive-provider-chest", "active-provider-chest", "storage-chest", "requester-chest", "buffer-chest" }) do
+    local chest = surface.create_entity({ name = name, position = { -6 + i * 3, 11 }, force = "player", raise_built = true,
+      quality = prototypes.quality.legendary and "legendary" or nil })
+    chest.insert({ name = "steel-plate", count = 150 })
+    storage.probe[i] = chest
+  end
+  check("both mode is gone", not remote.call(LDN, "set_mode", storage.probe[1], "both")
+    and remote.call(LDN, "get_mode", storage.probe[1]) == "global")
+end
+local function probe_check()
+  local surface = game.surfaces.nauvis
+  local bad = {}
+  for _, chest in pairs(storage.probe) do
+    local ground = #surface.find_entities_filtered({ type = "item-entity", position = chest.position, radius = 1.5 })
+    if chest.get_item_count("steel-plate") ~= 150 or ground > 0 then
+      bad[#bad + 1] = chest.name .. " " .. chest.get_item_count("steel-plate") .. " ground " .. ground
+    end
+  end
+  check("mode changes keep the chest content", #bad == 0, table.concat(bad, ", "))
+end
+
+-- Saves from 0.1.1 may hold "both" chests with a twin: the twin empties into
+-- its chest, which stays Global; what does not fit is dropped next to it.
+local function legacy_checks()
+  local surface = game.surfaces.nauvis
+  local stack_size = prototypes.item["iron-plate"].stack_size
+  local main = surface.create_entity({ name = "passive-provider-chest", position = { 30, 37 }, force = "player" })
+  local inventory = main.get_inventory(defines.inventory.chest)
+  for slot = 1, #inventory - 1 do inventory[slot].set_stack({ name = "iron-plate", count = stack_size }) end
+  local local_force = remote.call(LDN, "get_local_force", "player")
+  local twin = surface.create_entity({ name = "ldn-twin-passive-provider-chest", position = { 30, 37 }, force = local_force })
+  twin.insert({ name = "iron-plate", count = 3 * stack_size })
+  local empty_main = surface.create_entity({ name = "requester-chest", position = { 34, 37 }, force = "player" })
+  surface.create_entity({ name = "ldn-twin-requester-chest", position = { 34, 37 }, force = local_force })
+  local dropped = remote.call(LDN, "drain_legacy_twins")
+  local ground = 0
+  for _, e in pairs(surface.find_entities_filtered({ type = "item-entity", position = { 30, 37 }, radius = 15 })) do
+    ground = ground + e.stack.count
+  end
+  check("legacy twin drained into its chest", main.get_item_count("iron-plate") == #inventory * stack_size,
+    main.get_item_count("iron-plate"))
+  check("legacy overflow dropped, nothing lost", dropped == 2 * stack_size and ground == 2 * stack_size,
+    dropped .. " / " .. ground)
+  check("legacy twins removed", #surface.find_entities_filtered({ name = { "ldn-twin-passive-provider-chest", "ldn-twin-requester-chest" } }) == 0)
+  check("legacy chests become global", main.force.name == "player" and empty_main.force.name == "player")
+end
+
+local function count(e, item) return e.get_inventory(defines.inventory.chest).get_item_count(item) end
+
+local function output_of(chest)
+  local name = chest.name:gsub("ldn%-transfer%-chest%-", "ldn-transfer-output-")
+  return chest.surface.find_entities_filtered({ name = name, position = chest.position })[1]
+end
+
+local function transfer_static_checks(s)
+  local local_force = remote.call(LDN, "get_local_force", "player")
+  local white, black = output_of(s.xfer_white), output_of(s.xfer_black)
+  check("white transfer: global -> local", remote.call(LDN, "get_direction", s.xfer_white) == "to-local"
+    and s.xfer_white.force.name == "player" and white and white.force == local_force
+    and white.prototype.logistic_mode == "passive-provider")
+  check("black transfer: local -> global", remote.call(LDN, "get_direction", s.xfer_black) == "to-global"
+    and s.xfer_black.force == local_force and black and black.force.name == "player"
+    and black.prototype.logistic_mode == "active-provider")
+  check("transfer chest is not a Global/Local chest", remote.call(LDN, "get_mode", s.xfer_white) == nil)
+  -- Direction round trip swaps both forces.
+  remote.call(LDN, "set_direction", s.xfer_white, "to-global")
+  local swapped = s.xfer_white.force == local_force and white.force.name == "player"
+  remote.call(LDN, "set_direction", s.xfer_white, "to-local")
+  check("direction swaps both forces", swapped and s.xfer_white.force.name == "player" and white.force == local_force)
+  -- Blueprint tag restores the direction.
+  local ghost = s.xfer_white.surface.create_entity({ name = "entity-ghost", inner_name = "ldn-transfer-chest-passive",
+    position = { -12, 20 }, force = "player", tags = { ldn_direction = "to-global" } })
+  local _, revived = ghost.revive({ raise_revive = true })
+  check("transfer ghost tag -> direction", revived and remote.call(LDN, "get_direction", revived) == "to-global"
+    and output_of(revived) ~= nil)
+end
+
+local function in_global_storage(surface, item)
+  local total = 0
+  for _, chest in pairs(surface.find_entities_filtered({ name = "storage-chest", force = "player" })) do
+    total = total + count(chest, item)
+  end
+  return total
+end
+
+-- Wood held by the chest, global storage and robots in flight.
+local function wood_in_transit(surface, chest)
+  local total = in_global_storage(surface, "wood") + (chest.valid and count(chest, "wood") or 0)
+  for _, robot in pairs(surface.find_entities_filtered({ type = { "construction-robot", "logistic-robot" } })) do
+    total = total + robot.get_inventory(defines.inventory.robot_cargo).get_item_count("wood")
+  end
+  return total
+end
+
+local function transfer_final_checks(s)
+  local surface = s.xfer_white.surface
+  check("white transfer fed the local network", count(s.wood_req_local, "wood") >= 10, count(s.wood_req_local, "wood"))
+  check("black transfer filled global storage", in_global_storage(surface, "stone-brick") > 0,
+    in_global_storage(surface, "stone-brick"))
+  -- Robots deconstructing it take the output's items with the chest's.
+  local output = output_of(s.xfer_white)
+  storage.xfer_wood = wood_in_transit(surface, s.xfer_white) + (output and count(output, "wood") or 0)
+  storage.xfer_output = output
+  s.xfer_white.order_deconstruction("player")
+  local black = output_of(s.xfer_black)
+  s.xfer_black.die()
+  check("output removed when the chest dies", not (black and black.valid))
+end
+
+local function transfer_late_checks(s)
+  local held = wood_in_transit(game.surfaces.nauvis, s.xfer_white)
+  check("deconstructing a transfer chest keeps its output's items", held == storage.xfer_wood
+    and not storage.xfer_output.valid, held .. " / " .. storage.xfer_wood)
+end
+
 local function static_checks(s)
+  transfer_static_checks(s)
+  probe_setup()
+  legacy_checks()
   research_checks()
   geometry_checks()
   local local_force = remote.call(LDN, "get_local_force", "player")
   check("roboport moved to local force", s.local_port.force == local_force, s.local_port.force.name)
   check("modes", remote.call(LDN, "get_mode", s.copper_local) == "local"
-    and remote.call(LDN, "get_mode", s.req_both) == "both"
     and remote.call(LDN, "get_mode", s.iron_global) == "global")
   local placed = s.local_port.surface.find_entities_filtered({ name = "ldn-roboport-25", position = { 30, -30 } })[1]
   check("placer becomes local roboport", placed and placed.force == local_force
@@ -214,7 +342,6 @@ local function static_checks(s)
     and restored.get_inventory(defines.inventory.roboport_robot).get_item_count("logistic-robot") == 3)
 end
 
-local function count(e, item) return e.get_inventory(defines.inventory.chest).get_item_count(item) end
 
 local charger_checks
 local function final_checks(s)
@@ -223,10 +350,6 @@ local function final_checks(s)
   check("global requester got no copper", count(s.req_global, "copper-plate") == 0, count(s.req_global, "copper-plate"))
   check("local requester got copper", count(s.req_local, "copper-plate") >= 10, count(s.req_local, "copper-plate"))
   check("local requester got no iron", count(s.req_local, "iron-plate") == 0, count(s.req_local, "iron-plate"))
-  check("both requester got iron", count(s.req_both, "iron-plate") >= 20, count(s.req_both, "iron-plate"))
-  check("both requester got copper", count(s.req_both, "copper-plate") >= 20, count(s.req_both, "copper-plate"))
-  check("both provider -> global", count(s.coal_req_global, "coal") >= 10, count(s.coal_req_global, "coal"))
-  check("both provider -> local", count(s.coal_req_local, "coal") >= 10, count(s.coal_req_local, "coal"))
   check("cross-force inserter", count(s.ins_target, "stone") > 0, count(s.ins_target, "stone"))
 
   check("global bots deconstructed local chest", not s.decon_target.valid)
@@ -249,14 +372,6 @@ local function final_checks(s)
     s.local_port = swapped
   end
 
-  -- Removing a Both chest returns twin contents.
-  local total = count(s.coal_both, "coal")
-  local twin = s.coal_both.surface.find_entities_filtered({ name = "ldn-twin-passive-provider-chest" })[1]
-  local twin_count = twin and twin.get_inventory(defines.inventory.chest).get_item_count("coal") or 0
-  remote.call(LDN, "set_mode", s.coal_both, "global")
-  check("dissolve merges twin", count(s.coal_both, "coal") == total + twin_count, total .. "+" .. twin_count)
-  check("twin removed", not (twin and twin.valid))
-
   -- Ghost carrying blueprint tags is revived into the right mode.
   local surface = s.global_port.surface
   local ghost = surface.create_entity({ name = "entity-ghost", inner_name = "requester-chest", position = { -12, 14 },
@@ -266,7 +381,7 @@ local function final_checks(s)
   ghost = surface.create_entity({ name = "entity-ghost", inner_name = "storage-chest", position = { -12, 17 },
     force = "player", tags = { ldn_mode = "both" } })
   _, revived = ghost.revive({ raise_revive = true })
-  check("ghost tag -> both", revived and remote.call(LDN, "get_mode", revived) == "both")
+  check("old both tag -> global", revived and remote.call(LDN, "get_mode", revived) == "global")
 
   -- A ghost of the local roboport item, once built by robots, becomes a local roboport.
   ghost = surface.create_entity({ name = "entity-ghost", inner_name = "ldn-roboport-placer", position = { -30, 30 }, force = "player" })
@@ -283,11 +398,11 @@ local function final_checks(s)
   _, revived = ghost.revive({ raise_revive = true })
   check("untagged ghost defaults to global", revived and remote.call(LDN, "get_mode", revived) == "global")
   local cycled = { remote.call(LDN, "get_mode", plain) }
-  for _ = 1, 3 do
-    remote.call(LDN, "set_mode", plain, ({ global = "local", ["local"] = "both", both = "global" })[cycled[#cycled]])
+  for _ = 1, 2 do
+    remote.call(LDN, "set_mode", plain, ({ global = "local", ["local"] = "global" })[cycled[#cycled]])
     cycled[#cycled + 1] = remote.call(LDN, "get_mode", plain)
   end
-  check("mode cycle global -> local -> both -> global", table.concat(cycled, ",") == "global,local,both,global",
+  check("mode cycle global -> local -> global", table.concat(cycled, ",") == "global,local,global",
     table.concat(cycled, ","))
 
   -- Map overlay of local coverage (rebuilt on a 30-tick debounce).
@@ -302,13 +417,7 @@ local function final_checks(s)
   end
   check("map coverage hidden while the logistic display is off", shown == 0, shown)
 
-  -- A dying "Both" chest takes its twin with it.
-  local victim = s.req_both
-  local position = victim.position
-  victim.die()
-  check("twin removed on death",
-    #surface.find_entities_filtered({ name = "ldn-twin-requester-chest", position = position }) == 0)
-
+  transfer_final_checks(s)
   charger_checks(s.c)
 end
 
@@ -332,6 +441,7 @@ function charger_checks(c)
 end
 
 local function late_checks(s)
+  transfer_late_checks(s)
   check("charger removed when coverage shrinks", find_charger(s.c, s.c.tower) == nil)
   out("RESULT", results.pass, "passed,", results.fail, "failed")
 end
@@ -344,8 +454,12 @@ script.on_event(defines.events.on_tick, function(event)
   if not s or #game.connected_players > 0 then return end
   if event.tick == 5 then static_checks(s) end
   if event.tick % 10 == 0 and s.c.robot.valid and s.c.robot.energy > 1000 then storage.charged = true end
+  if event.tick >= 100 and event.tick < 100 + #PROBE_MODES then
+    for _, chest in pairs(storage.probe) do remote.call(LDN, "set_mode", chest, PROBE_MODES[event.tick - 99]) end
+  end
+  if event.tick == 200 then probe_check() end
   if event.tick == 3000 then final_checks(s) end
-  if event.tick == 3100 then late_checks(s) end
+  if event.tick == 3900 then late_checks(s) end
 end)
 
 -- Sandbox kit for manual testing (tests/play.ps1).
@@ -354,7 +468,8 @@ script.on_event(defines.events.on_player_created, function(event)
   player.cheat_mode = true
   player.force.research_all_technologies()
   local kit = {
-    { "ldn-roboport", 10 }, { "roboport", 5 }, { "logistic-robot", 200 }, { "construction-robot", 50 },
+    { "ldn-roboport", 10 }, { "roboport", 5 },
+    { "ldn-transfer-chest-passive", 10 }, { "ldn-transfer-chest-active", 10 }, { "logistic-robot", 200 }, { "construction-robot", 50 },
     { "passive-provider-chest", 20 }, { "active-provider-chest", 20 }, { "storage-chest", 20 },
     { "requester-chest", 20 }, { "buffer-chest", 20 }, { "substation", 20 }, { "inserter", 20 },
     { "iron-plate", 400 }, { "copper-plate", 400 },

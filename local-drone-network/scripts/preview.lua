@@ -4,14 +4,14 @@
 -- cannot be coloured per force. Instead:
 --   * holding a local roboport or a logistic chest shows every local area
 --     around the player, with dashed links between connected roboports;
---   * hovering a local roboport, a Local chest or a Both chest shows the
---     areas of that entity's local network. For a Both chest the engine
---     still draws the global network, so both appear on top of each other.
+--   * hovering a local roboport, a Local chest or a transfer chest shows the
+--     areas of that entity's local network.
 -- Areas are drawn as a union of non-overlapping rectangles, so overlaps do
 -- not darken.
 local shared = require("shared")
 local geometry = require("scripts.geometry")
 local chests = require("scripts.chests")
+local transfer = require("scripts.transfer")
 local network_view = require("scripts.network_view")
 
 local preview = {}
@@ -80,8 +80,8 @@ local function item_shows_preview(name)
   local cached = shows_preview[name]
   if cached == nil then
     local result = prototypes.item[name].place_result
-    cached = result ~= nil and (result.name == shared.placer_name
-      or (result.type == "logistic-container" and prototypes.entity[shared.twin_name(result.name)] ~= nil))
+    cached = result ~= nil and (result.name == shared.placer_name or chests.is_eligible_prototype(result)
+      or transfer.is_transfer_name(result.name))
     shows_preview[name] = cached
   end
   return cached
@@ -142,12 +142,12 @@ local function local_network_of(entity)
   if entity.type == "roboport" then
     return storage.owner_of[entity.force.name] and entity.logistic_network or nil
   end
-  if not chests.is_eligible(entity) then return nil end
-  local mode = chests.get_mode(entity)
-  if mode == shared.mode["local"] then return entity.logistic_network end
-  if mode == shared.mode.both then
-    local twin = chests.get_twin(entity)
-    return twin and twin.logistic_network
+  if chests.is_eligible(entity) and chests.get_mode(entity) == shared.mode["local"] then
+    return entity.logistic_network
+  end
+  if transfer.is_transfer(entity) then
+    local side = transfer.local_side(entity)
+    return side and side.logistic_network
   end
 end
 

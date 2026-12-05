@@ -26,6 +26,8 @@ data:extend({
     prerequisites = { "logistic-robotics" },
     effects = {
       { type = "unlock-recipe", recipe = shared.roboport_item },
+      { type = "unlock-recipe", recipe = shared.transfer_chest_name("passive") },
+      { type = "unlock-recipe", recipe = shared.transfer_chest_name("active") },
     },
     -- Placeholder: data-final-fixes copies the cost of logistic-robotics so the
     -- price follows whatever vanilla, Space Age or Krastorio 2 set for it.

@@ -1,11 +1,12 @@
 -- Deconstruction planners only mark entities of the player's own force, and
 -- construction robots never deconstruct another force's entities. Local
 -- entities inside a planner selection are therefore handed to the owner
--- force (chests) or swapped for a stand-in container (roboports), then marked.
+-- force (chests, transfer chests) or swapped for a stand-in container (roboports), then marked.
 -- Cancelling the mark restores them.
 local shared = require("shared")
 local forces = require("scripts.forces")
 local chests = require("scripts.chests")
+local transfer = require("scripts.transfer")
 local roboports = require("scripts.roboports")
 local network_view = require("scripts.network_view")
 
@@ -102,7 +103,7 @@ end
 function deconstruction.mark(entity, player)
   if not forces.is_local(entity.force) then return false end
   local owner = forces.owner_of(entity.force)
-  if chests.is_eligible(entity) then
+  if chests.is_eligible(entity) or transfer.is_transfer(entity) then
     entity.force = owner
     storage.marked_chests[entity.unit_number] = true
     return entity.order_deconstruction(owner, player)

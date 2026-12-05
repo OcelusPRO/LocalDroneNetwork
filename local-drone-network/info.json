@@ -4,7 +4,7 @@
   "title": "Local Drone Network",
   "author": "ocelus",
   "factorio_version": "2.1",
-  "description": "Adds a compact 2x2 local roboport whose logistic robots form a separate network layered on top of the global one. Logistic chests can be set to Global, Local or Both.",
+  "description": "Adds a compact 2x2 local roboport whose logistic robots form a separate network layered on top of the global one. Logistic chests can be set to Global or Local, and transfer chests move items from one network to the other.",
   "dependencies": [
     "base >= 2.1",
     "? space-age",

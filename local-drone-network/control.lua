@@ -7,6 +7,7 @@ local deconstruction = require("scripts.deconstruction")
 local preview = require("scripts.preview")
 local network_view = require("scripts.network_view")
 local chargers = require("scripts.chargers")
+local transfer = require("scripts.transfer")
 
 ---------------------------------------------------------------------------
 -- Lifecycle
@@ -14,11 +15,11 @@ local chargers = require("scripts.chargers")
 
 local function init_storage()
   forces.init_storage()
-  chests.init_storage()
   deconstruction.init_storage()
   preview.init_storage()
   network_view.init_storage()
   chargers.init_storage()
+  transfer.init_storage()
 end
 
 script.on_init(function()
@@ -29,10 +30,10 @@ end)
 script.on_configuration_changed(function()
   init_storage()
   network_view.mark_all_dirty()
-  -- Drop records whose entities vanished (e.g. a chest mod was removed).
-  for unit, record in pairs(storage.twins) do
-    if not (record.main.valid and record.twin.valid) then chests.dissolve(unit) end
-  end
+  -- The "both" mode is gone: its twin chests empty into their chest.
+  local dropped = chests.drain_legacy_twins()
+  if dropped > 0 then game.print({ "ldn-message.legacy-dropped", dropped }) end
+  transfer.validate()
   for owner in pairs(storage.local_of) do
     local force = game.forces[owner]
     if force then
@@ -56,6 +57,8 @@ local function on_built(event)
     roboports.on_built(entity)
     network_view.mark_dirty(entity.surface_index)
     preview.refresh_all()
+  elseif transfer.is_transfer(entity) then
+    transfer.on_built(entity, event.tags)
   elseif chargers.is_candidate(entity) then
     chargers.mark_dirty(entity.surface_index)
   elseif chests.is_eligible(entity) then
@@ -71,8 +74,14 @@ local function on_removed(event)
     -- Still there during the event: rebuild once it is actually gone.
     network_view.on_roboport_removing(entity)
   elseif unit then
+    if transfer.is_transfer(entity) then
+      if event.name == defines.events.on_entity_died or event.name == defines.events.script_raised_destroy then
+        transfer.forget(unit) -- like a destroyed chest's content
+      else
+        transfer.on_removing(unit, event.player_index and game.get_player(event.player_index))
+      end
+    end
     chargers.remove(unit)
-    chests.dissolve(unit)
     deconstruction.forget(unit)
   end
 end
@@ -106,13 +115,16 @@ script.on_event(defines.events.on_object_destroyed, function(event)
   network_view.on_object_destroyed(event.registration_number)
   if event.type == defines.target_type.entity and event.useful_id then
     chargers.remove(event.useful_id)
-    chests.dissolve(event.useful_id)
+    transfer.forget(event.useful_id)
     deconstruction.forget(event.useful_id)
   end
 end)
 
 script.on_event(defines.events.on_player_deconstructed_area, deconstruction.on_area)
-script.on_event(defines.events.on_cancelled_deconstruction, deconstruction.on_cancelled, removal_filter)
+script.on_event(defines.events.on_cancelled_deconstruction, function(event)
+  deconstruction.on_cancelled(event)
+  if event.entity and event.entity.valid then transfer.ensure_output(event.entity) end
+end, removal_filter)
 
 ---------------------------------------------------------------------------
 -- Settings transfer: copy-paste and blueprints
@@ -122,7 +134,9 @@ script.on_event(defines.events.on_entity_settings_pasted, function(event)
   local source, destination = event.source, event.destination
   if chests.is_eligible(source) and chests.is_eligible(destination) then
     chests.set_mode(destination, chests.get_mode(source))
-    chests.on_settings_changed(destination)
+  elseif transfer.is_transfer(source) and transfer.is_transfer(destination) then
+    transfer.set_direction(destination, transfer.get_direction(source))
+    preview.refresh_all()
   elseif roboports.is_local_roboport(source) and roboports.is_local_roboport(destination) then
     roboports.set_range(destination, roboports.get_range(source))
     preview.refresh_all()
@@ -144,6 +158,11 @@ script.on_event(defines.events.on_player_setup_blueprint, function(event)
       if mode ~= shared.mode.global then
         blueprint.set_blueprint_entity_tag(index, shared.tag, mode)
       end
+    elseif transfer.is_transfer(entity) then
+      local direction = transfer.get_direction(entity)
+      if direction ~= shared.direction.to_local then
+        blueprint.set_blueprint_entity_tag(index, shared.direction_tag, direction)
+      end
     end
   end
 end)
@@ -160,6 +179,9 @@ script.on_event(shared.cycle_input, function(event)
   if chests.is_eligible(entity) then
     local mode = chests.cycle_mode(entity)
     if mode then text = { "ldn-message.mode-set", { "ldn-gui.mode-" .. mode } } end
+  elseif transfer.is_transfer(entity) then
+    local direction = transfer.cycle_direction(entity)
+    if direction then text = { "ldn-message.direction-set", { "ldn-gui.direction-" .. direction } } end
   elseif roboports.is_local_roboport(entity) then
     local ranges, current = shared.ranges, roboports.get_range(entity)
     local next_range = ranges[1]
@@ -195,6 +217,7 @@ script.on_event(shared.logistic_view_input, function(event)
   network_view.toggle(player)
   preview.refresh(event.player_index) -- held/hover overlays step aside while the view is on
 end)
+script.on_event(defines.events.on_tick, transfer.on_tick)
 script.on_nth_tick(30, function()
   network_view.flush()
   chargers.flush()
@@ -213,8 +236,6 @@ script.on_event(defines.events.on_gui_closed, function(event)
   if not (entity and entity.valid) then return end
   if roboports.is_local_roboport(entity) then
     roboports.eject_construction_robots(entity, game.get_player(event.player_index))
-  elseif chests.is_eligible(entity) then
-    chests.on_settings_changed(entity)
   end
 end)
 
@@ -258,17 +279,11 @@ script.on_event(defines.events.on_forces_merged, function(event)
 end)
 
 ---------------------------------------------------------------------------
--- Sweep of "Both" chests
----------------------------------------------------------------------------
-
-script.on_event(defines.events.on_tick, chests.on_tick)
-
----------------------------------------------------------------------------
 -- Remote interface (other mods, tests, console)
 ---------------------------------------------------------------------------
 
 remote.add_interface("local-drone-network", {
-  --- @return string? "global" | "local" | "both"
+  --- @return string? "global" | "local"
   get_mode = function(entity)
     return chests.is_eligible(entity) and chests.get_mode(entity) or nil
   end,
@@ -285,5 +300,16 @@ remote.add_interface("local-drone-network", {
   end,
   get_local_force = function(force)
     return forces.local_of(game.forces[force] or force)
+  end,
+  --- @return string? "to-local" | "to-global" (transfer chests)
+  get_direction = function(entity)
+    return transfer.is_transfer(entity) and transfer.get_direction(entity) or nil
+  end,
+  set_direction = function(entity, direction)
+    return transfer.set_direction(entity, direction)
+  end,
+  --- Runs on configuration change; exposed for tests.
+  drain_legacy_twins = function()
+    return chests.drain_legacy_twins()
   end,
 })

@@ -2,9 +2,12 @@
 Version: 0.1.2
 Date: 2026-12-04
   Features:
+    - Transfer chests: request items in one drone network and provide them in the other (Global → Local or Local → Global, set per chest). White = passive output, black = active output.
     - Local network coverage is shown on the map and in the logistic network view (L), only while the logistic network display is on.
     - Local robots charge at roboports and charging towers (e.g. Robocharger) of their force standing inside local coverage.
   Changes:
+    - Removed the "Both" chest mode: a chest is now either Global or Local. On load, former "Both" chests become Global and their hidden twin is emptied back into them; anything that does not fit is dropped next to the chest.
+    - Removed the "Both chests synchronised per tick" setting.
     - The placement area of a local roboport is more visible.
     - The local network mirrors every research of its force (robot speed, battery, cargo...), so local robots are as fast as global ones.
   Bugfixes:

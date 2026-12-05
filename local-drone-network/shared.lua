@@ -25,7 +25,8 @@ function shared.roboport_name(range)
   return "ldn-roboport-" .. range
 end
 
--- Hidden logistic chest standing on the same tile as a "Both"-mode chest.
+-- Hidden logistic chest of the former "both" mode (up to 0.1.1), kept as a
+-- prototype only so old saves load with their content; see chests.lua.
 shared.twin_prefix = "ldn-twin-"
 
 --- @param chest_name string
@@ -45,6 +46,33 @@ function shared.charger_name(roboport_name)
   return shared.charger_prefix .. roboport_name
 end
 
+-- Transfer chests: a requester in one network whose items are provided in
+-- the other, through a hidden provider chest on the other force.
+--   passive (white): provided on demand, like a passive provider chest;
+--   active (black): pushed out to storage, like an active provider chest.
+shared.transfer_variants = { "passive", "active" }
+
+--- @param variant string "passive" | "active"
+--- @return string
+function shared.transfer_chest_name(variant)
+  return "ldn-transfer-chest-" .. variant
+end
+
+--- @param variant string "passive" | "active"
+--- @return string
+function shared.transfer_output_name(variant)
+  return "ldn-transfer-output-" .. variant
+end
+
+-- Direction of a transfer chest: requests in the first network, provides in
+-- the second.
+shared.direction = {
+  to_local = "to-local",
+  to_global = "to-global",
+}
+shared.direction_order = { "to-local", "to-global" }
+shared.direction_tag = "ldn_direction"
+
 shared.cycle_input = "ldn-cycle-network"
 -- Mirrors the game's logistic network view key (L) to show local networks too.
 shared.logistic_view_input = "ldn-logistic-networks"
@@ -58,9 +86,8 @@ shared.placement_color = { r = 0.45, g = 0.2, b = 0.75, a = 0.5 }
 shared.mode = {
   global = "global",
   ["local"] = "local",
-  both = "both",
 }
-shared.mode_order = { "global", "local", "both" }
+shared.mode_order = { "global", "local" }
 
 -- Blueprint / copy-paste tag key.
 shared.tag = "ldn_mode"

@@ -2,6 +2,7 @@
 local shared = require("shared")
 local chests = require("scripts.chests")
 local roboports = require("scripts.roboports")
+local transfer = require("scripts.transfer")
 local preview = require("scripts.preview")
 
 local gui = {}
@@ -44,6 +45,23 @@ local function build_chest_panel(player, entity)
   inner.add({ type = "label", caption = { "ldn-gui.hotkey-hint" } })
 end
 
+local function build_transfer_panel(player, entity)
+  local panel = new_panel(player, defines.relative_gui_type.container_gui, entity)
+  local inner = panel.add({ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" })
+  inner.add({ type = "label", caption = { "ldn-gui.direction" }, style = "caption_label" })
+  local current = transfer.get_direction(entity)
+  for _, direction in pairs(shared.direction_order) do
+    inner.add({
+      type = "radiobutton",
+      caption = { "ldn-gui.direction-" .. direction },
+      tooltip = { "ldn-gui.direction-" .. direction .. "-tooltip" },
+      state = direction == current,
+      tags = { ldn_direction = direction },
+    })
+  end
+  inner.add({ type = "label", caption = { "ldn-gui.hotkey-hint" } })
+end
+
 local function build_roboport_panel(player, entity)
   local panel = new_panel(player, defines.relative_gui_type.roboport_gui, entity)
   local inner = panel.add({ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" })
@@ -64,6 +82,8 @@ function gui.on_opened(event)
   if not (player and entity and entity.valid) then return end
   if chests.is_eligible(entity) then
     build_chest_panel(player, entity)
+  elseif transfer.is_transfer(entity) then
+    build_transfer_panel(player, entity)
   elseif roboports.is_local_roboport(entity) then
     build_roboport_panel(player, entity)
   end
@@ -87,15 +107,21 @@ end
 --- @param event EventData.on_gui_checked_state_changed
 function gui.on_checked(event)
   local element = event.element
-  local mode = element.valid and element.tags.ldn_mode
-  if not mode then return end
+  if not element.valid then return end
+  local mode, direction = element.tags.ldn_mode, element.tags.ldn_direction
+  if not (mode or direction) then return end
   local player = game.get_player(event.player_index)
   local entity = player and opened_entity(player)
   if not entity then return end
-  chests.set_mode(entity, mode)
+  -- Re-render after the change: the radio group is exclusive and the change may have failed.
+  if mode and chests.is_eligible(entity) then
+    chests.set_mode(entity, mode)
+    build_chest_panel(player, entity)
+  elseif direction and transfer.is_transfer(entity) then
+    transfer.set_direction(entity, direction)
+    build_transfer_panel(player, entity)
+  end
   preview.refresh_all()
-  -- Re-render: the radio group is exclusive and the change may have failed.
-  build_chest_panel(player, entity)
 end
 
 --- @param event EventData.on_gui_selection_state_changed

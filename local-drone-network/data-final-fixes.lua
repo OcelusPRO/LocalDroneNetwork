@@ -22,14 +22,18 @@ end
 ---------------------------------------------------------------------------
 -- Recipe: drop any ingredient a mod removed.
 ---------------------------------------------------------------------------
-local recipe = data.raw["recipe"][shared.roboport_item]
-local ingredients = {}
-for _, ingredient in pairs(recipe.ingredients) do
-  if data.raw["item"][ingredient.name] then
-    ingredients[#ingredients + 1] = ingredient
+local recipe_names = { shared.roboport_item }
+for _, variant in pairs(shared.transfer_variants) do recipe_names[#recipe_names + 1] = shared.transfer_chest_name(variant) end
+for _, name in pairs(recipe_names) do
+  local recipe = data.raw["recipe"][name]
+  local ingredients = {}
+  for _, ingredient in pairs(recipe.ingredients) do
+    if data.raw["item"][ingredient.name] then
+      ingredients[#ingredients + 1] = ingredient
+    end
   end
+  recipe.ingredients = ingredients
 end
-recipe.ingredients = ingredients
 
 ---------------------------------------------------------------------------
 -- Surface conditions / heating mirror the vanilla roboport (Space Age sets
@@ -48,9 +52,9 @@ for _, entity in pairs(placed) do
 end
 
 ---------------------------------------------------------------------------
--- Twin chests: an invisible, non-colliding copy of every buildable logistic
--- chest. In "Both" mode the twin sits on the local force at the chest's
--- position and gives it a presence in the local network.
+-- Legacy twin chests of the "both" mode (up to 0.1.1). No longer created;
+-- kept so that saves from those versions load with their twins (and items)
+-- intact, until chests.drain_legacy_twins() empties them.
 ---------------------------------------------------------------------------
 local function has_flag(prototype, flag)
   for _, f in pairs(prototype.flags or {}) do
@@ -63,7 +67,7 @@ local function is_eligible(chest)
   return not chest.hidden
     and chest.minable ~= nil
     and has_flag(chest, "player-creation")
-    and chest.name:sub(1, #shared.twin_prefix) ~= shared.twin_prefix
+    and chest.name:sub(1, #shared.prefix) ~= shared.prefix
 end
 
 local twins = {}

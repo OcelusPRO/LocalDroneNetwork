@@ -6,13 +6,4 @@ data:extend({
     default_value = false,
     order = "a",
   },
-  {
-    type = "int-setting",
-    name = "ldn-sync-per-tick",
-    setting_type = "runtime-global",
-    default_value = 10,
-    minimum_value = 1,
-    maximum_value = 500,
-    order = "b",
-  },
 })
